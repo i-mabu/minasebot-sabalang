@@ -1,0 +1,822 @@
+# 📌 SabaLang版「水無瀬組」試作（v0.20.0追随）
+# 💡 本番置き換え用ではありません。実Discord接続は未確認です。トークンは使いません
+# 💡 日付・時刻でおみくじを日替わり固定し、プレゼンスを1分周期で交互表示し、
+# 💡 チャンネル制限・実行ログ・数値整形・ブロックスコープを使い、拡張ゲーム
+# 💡 4種をセッション状態で実装し、/frameは添付受け取り＋画像処理組み込み＋
+# 💡 外部コマンド連携（opt-in）の形にしました。既存DB移行はREADMEの
+# 💡 import-store手順で行い、実DBには触れません
+bot "minasebot-prototype" {
+  intents guilds, guild_messages, message_content
+  timezone "Asia/Tokyo"
+  presence online playing "起動直後"
+  # 💡 コマンド実行ログの自動出力（本文や値は出しません）
+  execution_log enabled
+  env {
+    allow "MINASEBOT_COMMAND_CHANNELS", "MINASEBOT_FRAME_CHANNELS"
+  }
+  # 💡 /frameの外部コマンド連携は明示opt-inです。実コマンドのパスへ
+  # 💡 差し替えてください（未差し替え・失敗時は組み込み画像処理へ倒します）
+  external_commands {
+    allow "frame" command "/path/to/frame" timeout 30
+  }
+}
+
+store member {
+  points: number default 100
+  plays: number default 0
+  wins: number default 0
+  losses: number default 0
+  draws: number default 0
+  omikuji_date: string default ""
+  omikuji_index: number default -1
+}
+
+# 💡 プレゼンス交互表示の切り替え状態です
+store global {
+  presence_flip: boolean default false
+}
+
+history game_logs {
+  limit 10000
+}
+
+# 📌 共通処理
+fn omikuji_list() {
+  return [
+    {result: "大吉", color: "#FF0000", text: "天が味方する最高の流れ。思い切った決断が吉となります。"},
+    {result: "中吉", color: "#00C853", text: "良い流れです。慎重さと誠実さが運をさらに高めます。"},
+    {result: "小吉", color: "#FFD600", text: "小さな幸運が積み重なります。日々の積み上げが大事です。"},
+    {result: "吉", color: "#00B8D4", text: "穏やかに運が巡ります。丁寧さが運を呼びます。"},
+    {result: "末吉", color: "#8E24AA", text: "幸運は先に控えています。焦らず歩みましょう。"},
+    {result: "凶", color: "#616161", text: "焦って動くと裏目に出やすい時です。現状維持が賢明です。"},
+    {result: "大凶", color: "#212121", text: "ここが底です。謙虚に過ごせば道が開けます。"}
+  ]
+}
+
+# 💡 今日のおみくじは日付ごとに固定し、同じ日は何度引いても同じ結果です
+fn omikuji_text() {
+  let fortunes = omikuji_list()
+  if member_store.omikuji_date == today() and member_store.omikuji_index >= 0 {
+    return fortunes[member_store.omikuji_index]
+  }
+  let index = random_int(0, count(fortunes) - 1)
+  member_store.omikuji_date = today()
+  member_store.omikuji_index = index
+  return fortunes[index]
+}
+
+fn random_text() {
+  if chance(0.05) {
+    return "👑 激レア: このメッセージを見たあなたは超ラッキー！"
+  }
+  return choice([
+    "🍀 ラッキー: 今日は小さな挑戦がいい結果につながるかも！",
+    "😂 ネタ: 今日は何をしてもだいたいヨシ！",
+    "💪 励まし: 無理しなくても大丈夫。ちょっとずつ進もう！",
+    "🤔 謎の一言: 冷蔵庫を開けると、何かが起こるかもしれない。",
+    "😴 ひとやすみ: 今日は少し休むのも立派な仕事です。",
+    "✨ 名言っぽい: 迷ったら、とりあえずやってみよう。",
+    "🐱 にゃんこ: にゃーん。今日はそれでいい。",
+    "🎮 ゲーム: 今日はセーブを忘れずに。",
+    "🍜 食欲: 何か美味しいものを食べると幸せになれそう。",
+    "🌱 成長: 昨日の自分より1ミリだけ前へ進もう。"
+  ])
+}
+
+fn today_text() {
+  if chance(0.05) {
+    return "🌈 超レア: 今日は特別な日になりそうです！"
+  }
+  return choice([
+    "🎯 今日の目標: 後回しにしていたことを1つ片付けよう！",
+    "💡 今日のチャレンジ: 普段やらないことを1つやってみよう！",
+    "🍜 今日のおすすめ: 好きなものを食べて、自分を甘やかそう。",
+    "🎵 今日の気分: お気に入りの曲を聴いてテンションを上げよう！",
+    "🐱 今日のひとこと: 焦らなくて大丈夫。自分のペースでいこう。",
+    "🌱 今日のテーマ: 昨日の自分より、ほんの少しだけ前へ。",
+    "🍀 今日のラッキー行動: いつもより少し早く行動してみよう！",
+    "☕ 今日の休憩: 頑張りすぎる前に、ちゃんと休もう。",
+    "🤝 今日のミッション: 誰かに「ありがとう」と伝えてみよう。",
+    "🎮 今日の遊び: 今日は思いっきり好きなことを楽しもう！"
+  ])
+}
+
+# 💡 結果を保存して履歴にも残し、表示文を返す
+fn settle(game: string, delta: number, outcome: string) {
+  member_store.points += delta
+  member_store.plays += 1
+  if outcome == "win" {
+    member_store.wins += 1
+  }
+  if outcome == "lose" {
+    member_store.losses += 1
+  }
+  if outcome == "draw" {
+    member_store.draws += 1
+  }
+  append_record("game_logs", member, {game: game, delta: delta, outcome: outcome})
+  return "（現在 {member_store.points} pt）"
+}
+
+fn can_play() {
+  return member_store.points >= 5
+}
+
+on ready {
+  set_presence online playing "起動して {duration_text(bot.uptime)}"
+  log "水無瀬組（SabaLang試作）が起動しました"
+}
+
+# 💡 プレゼンスは1分周期で「起動して経過時間」と「現在時刻 HH:MM JST」を
+# 💡 交互に表示します（現行仕様の再現です）
+schedule presence_rotation {
+  every 1 minutes
+  global
+  if global_store.presence_flip {
+    set_presence online playing "起動して {duration_text(bot.uptime)}"
+  } else {
+    set_presence online playing "現在時刻 {format_datetime(now(), \"%H:%M\")} JST"
+  }
+  global_store.presence_flip = not global_store.presence_flip
+}
+
+# 💡 テキストコマンドは、環境変数で許可チャンネルが設定されている場合だけ
+# 💡 そのチャンネルに制限します（未設定時はどこでも使えます）
+fn text_command_allowed() {
+  let allowed = env_list("MINASEBOT_COMMAND_CHANNELS")
+  if count(allowed) == 0 {
+    return true
+  }
+  return allowed contains channel.id
+}
+
+# 📌 テキストコマンド（完全一致、スラッシュと共通処理）
+on message {
+  if message.author.bot {
+    stop
+  }
+  if not text_command_allowed() {
+    stop
+  }
+  if message.content == "!omikuji" or message.content == "おみくじ" {
+    let fortune = omikuji_text()
+    reply "🎋 **今日のおみくじ**\n\n【{fortune.result}】{fortune.text}"
+    stop
+  }
+  if message.content == "random" or message.content == "ランダム" {
+    reply "🎲 **今日のひとことガチャ**\n\n{random_text()}"
+    stop
+  }
+  if message.content == "today" or message.content == "今日" {
+    reply "🌞 **今日の○○**\n\n{today_text()}"
+  }
+}
+
+command omikuji {
+  description "今日のおみくじを引きます"
+  let fortune = omikuji_text()
+  reply {
+    embed {
+      title "🎋 今日のおみくじ 【{fortune.result}】"
+      description "{fortune.text}"
+      color "{fortune.color}"
+      footer "SabaLang試作"
+    }
+  }
+}
+
+command random {
+  description "今日のひとことガチャを引きます"
+  reply "🎲 **今日のひとことガチャ**\n\n{random_text()}"
+}
+
+command today {
+  description "今日の○○を占います"
+  reply "🌞 **今日の○○**\n\n{today_text()}"
+}
+
+# 📌 ミニゲーム
+# 💡 /game・/profile・/rankingは環境変数MINASEBOT_COMMAND_CHANNELSの
+# 💡 チャンネルでだけ使えます（未設定時は安全側としてどこでも使えません。
+# 💡 現行のDEFAULT_COMMAND_CHANNELS相当です）
+command game {
+  description "ミニゲームのメニューを開きます"
+  guild_only
+  only_in_channel_env "MINASEBOT_COMMAND_CHANNELS"
+  reply {
+    content "🎮 ミニゲームを選んでください（現在 {member_store.points} pt）"
+    owner_only
+    timeout 180
+    buttons {
+      button game_dice "🎲 サイコロ" style primary
+      button game_coin "🪙 コイントス" style secondary
+      button game_rps "✊ じゃんけん" style success
+      button game_slot "🎰 スロット" style danger
+      button game_highlow "🃏 HIGH & LOW" style primary
+      button game_blackjack "🃏 ブラックジャック" style primary
+      button game_guess "🔢 数字当て" style secondary
+      button game_quiz "❓ クイズ" style success
+      button game_roulette "🎯 ルーレット" style danger
+    }
+  }
+}
+
+on button game_dice {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  let mine = random_int(1, 6)
+  let bot_roll = random_int(1, 6)
+  if mine > bot_roll {
+    update "🎲 あなた {mine} vs Bot {bot_roll}: 勝ち！ +10 pt {settle(\"dice\", 10, \"win\")}"
+  }
+  if mine < bot_roll {
+    update "🎲 あなた {mine} vs Bot {bot_roll}: 負け… -5 pt {settle(\"dice\", -5, \"lose\")}"
+  }
+  if mine == bot_roll {
+    update "🎲 あなた {mine} vs Bot {bot_roll}: 引き分け {settle(\"dice\", 0, \"draw\")}"
+  }
+  disable buttons
+}
+
+on button game_coin {
+  let side = choice(["表", "裏"])
+  update "🪙 {side}が出ました {settle(\"coin\", 0, \"draw\")}"
+  disable buttons
+}
+
+on button game_rps {
+  update {
+    content "✊ じゃんけん: 手を選んでください（勝ち+15、負け-5）"
+    owner_only
+    timeout 180
+    buttons {
+      button rps_rock "✊ グー" style primary
+      button rps_scissors "✌️ チョキ" style success
+      button rps_paper "✋ パー" style danger
+    }
+  }
+}
+
+fn play_rps(mine: number) {
+  let hands = ["✊ グー", "✌️ チョキ", "✋ パー"]
+  let bot_hand = random_int(0, 2)
+  if mine == bot_hand {
+    return "あなた {hands[mine]} vs Bot {hands[bot_hand]}: 引き分け {settle(\"rps\", 0, \"draw\")}"
+  }
+  if (mine + 1) % 3 == bot_hand {
+    return "あなた {hands[mine]} vs Bot {hands[bot_hand]}: 勝ち！ +15 pt {settle(\"rps\", 15, \"win\")}"
+  }
+  return "あなた {hands[mine]} vs Bot {hands[bot_hand]}: 負け… -5 pt {settle(\"rps\", -5, \"lose\")}"
+}
+
+on button rps_rock {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  update play_rps(0)
+  disable buttons
+}
+
+on button rps_scissors {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  update play_rps(1)
+  disable buttons
+}
+
+on button rps_paper {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  update play_rps(2)
+  disable buttons
+}
+
+on button game_slot {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  let symbols = ["🍒", "🍋", "🍊", "🍇", "🔔", "⭐", "7️⃣"]
+  let reels = [choice(symbols), choice(symbols), choice(symbols)]
+  if reels[0] == reels[1] and reels[1] == reels[2] {
+    update "🎰 {join(reels, \" \")} ジャックポット！ +50 pt {settle(\"slot\", 50, \"win\")}"
+  }
+  if reels[0] == reels[1] or reels[1] == reels[2] or reels[0] == reels[2] {
+    if not (reels[0] == reels[1] and reels[1] == reels[2]) {
+      update "🎰 {join(reels, \" \")} 2つ揃い！ +15 pt {settle(\"slot\", 15, \"win\")}"
+    }
+  }
+  if reels[0] != reels[1] and reels[1] != reels[2] and reels[0] != reels[2] {
+    update "🎰 {join(reels, \" \")} 外れ… -5 pt {settle(\"slot\", -5, \"lose\")}"
+  }
+  disable buttons
+}
+
+on button game_highlow {
+  update {
+    content "🃏 HIGH & LOW: 次のカードは今より大きい？小さい？（勝ち+20、負け-5）"
+    owner_only
+    timeout 180
+    buttons {
+      button highlow_high "⬆️ HIGH" style success
+      button highlow_low "⬇️ LOW" style danger
+    }
+  }
+}
+
+fn play_highlow(guess_high: boolean) {
+  let current = random_int(1, 13)
+  let next_card = random_int(1, 13)
+  if current == next_card {
+    return "🃏 {current} → {next_card}: 引き分け {settle(\"highlow\", 0, \"draw\")}"
+  }
+  let is_high = next_card > current
+  if is_high == guess_high {
+    return "🃏 {current} → {next_card}: 勝ち！ +20 pt {settle(\"highlow\", 20, \"win\")}"
+  }
+  return "🃏 {current} → {next_card}: 負け… -5 pt {settle(\"highlow\", -5, \"lose\")}"
+}
+
+on button highlow_high {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  update play_highlow(true)
+  disable buttons
+}
+
+on button highlow_low {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  update play_highlow(false)
+  disable buttons
+}
+
+# 📌 拡張ゲーム（セッション状態で対局を保持します）
+# 💡 ブラックジャック: 手札リストをセッションへ保持し、手札と合計を表示します。
+# 💡 絵札は10、Aは11として数え、21を超えたら1へ倒します（勝ち+20、負け-5）
+fn draw_card() {
+  let rank = random_int(1, 13)
+  let labels = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
+  let value = rank
+  if value > 10 {
+    value = 10
+  }
+  if rank == 1 {
+    value = 11
+  }
+  return {label: labels[rank - 1], value: value, ace: rank == 1}
+}
+
+fn hand_total(hand: list) {
+  let total = 0
+  let aces = 0
+  for card in hand {
+    total += dict_get(card, "value", 0)
+    if dict_get(card, "ace", false) {
+      aces += 1
+    }
+  }
+  while total > 21 and aces > 0 {
+    total -= 10
+    aces -= 1
+  }
+  return total
+}
+
+fn hand_text(hand: list) {
+  let labels = []
+  for card in hand {
+    append(labels, dict_get(card, "label", "?"))
+  }
+  return join(labels, " ")
+}
+
+fn blackjack_key() {
+  return "blackjack:{guild.id}:{author.id}"
+}
+
+on button game_blackjack {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  let player_hand = [draw_card(), draw_card()]
+  let dealer_hand = [draw_card(), draw_card()]
+  session_set(blackjack_key(), {player: player_hand, dealer: dealer_hand}, {ttl_seconds: 1800})
+  update {
+    content "🃏 **ブラックジャック**\nあなたの手札: {hand_text(player_hand)}（合計 {hand_total(player_hand)}）\nBotの手札: {hand_text([dealer_hand[0]])} ？\nヒットかスタンドを選んでください（勝ち+20、負け-5）"
+    owner_only
+    timeout 180
+    buttons {
+      button bj_hit "ヒット" style primary
+      button bj_stand "スタンド" style secondary
+    }
+  }
+}
+
+on button bj_hit {
+  if not session_exists(blackjack_key()) {
+    reply ephemeral "ブラックジャックは始まっていません。/game から始めてください。"
+    stop
+  }
+  let state = session_get(blackjack_key(), {})
+  let player_hand = dict_get(state, "player", [])
+  let dealer_hand = dict_get(state, "dealer", [])
+  append(player_hand, draw_card())
+  if hand_total(player_hand) > 21 {
+    session_delete(blackjack_key())
+    update "🃏 ブラックジャック: 手札 {hand_text(player_hand)}（合計 {hand_total(player_hand)}）でバーストしました。Botの手札: {hand_text(dealer_hand)}（合計 {hand_total(dealer_hand)}） -5 pt {settle(\"blackjack\", -5, \"lose\")}"
+    disable buttons
+  } else {
+    session_set(blackjack_key(), {player: player_hand, dealer: dealer_hand}, {ttl_seconds: 1800})
+    update {
+      content "🃏 **ブラックジャック**\nあなたの手札: {hand_text(player_hand)}（合計 {hand_total(player_hand)}）\nBotの手札: {hand_text([dealer_hand[0]])} ？\nヒットかスタンドを選んでください"
+      owner_only
+      timeout 180
+      buttons {
+        button bj_hit "ヒット" style primary
+        button bj_stand "スタンド" style secondary
+      }
+    }
+  }
+}
+
+on button bj_stand {
+  if not session_exists(blackjack_key()) {
+    reply ephemeral "ブラックジャックは始まっていません。/game から始めてください。"
+    stop
+  }
+  let state = session_get(blackjack_key(), {})
+  let player_hand = dict_get(state, "player", [])
+  let dealer_hand = dict_get(state, "dealer", [])
+  session_delete(blackjack_key())
+  while hand_total(dealer_hand) < 17 {
+    append(dealer_hand, draw_card())
+  }
+  let player_total = hand_total(player_hand)
+  let dealer_total = hand_total(dealer_hand)
+  if dealer_total > 21 or player_total > dealer_total {
+    update "🃏 ブラックジャック: あなた {hand_text(player_hand)}（合計 {player_total}） / Bot {hand_text(dealer_hand)}（合計 {dealer_total}） 勝ち！ +20 pt {settle(\"blackjack\", 20, \"win\")}"
+  } else { if player_total == dealer_total {
+    update "🃏 ブラックジャック: あなた {hand_text(player_hand)}（合計 {player_total}） / Bot {hand_text(dealer_hand)}（合計 {dealer_total}） 引き分け {settle(\"blackjack\", 0, \"draw\")}"
+  } else {
+    update "🃏 ブラックジャック: あなた {hand_text(player_hand)}（合計 {player_total}） / Bot {hand_text(dealer_hand)}（合計 {dealer_total}） 負け… -5 pt {settle(\"blackjack\", -5, \"lose\")}"
+  } }
+  disable buttons
+}
+
+# 💡 数字当て: 正解と残り回数をセッションへ保持します（勝ち+20、負け-5）
+fn guess_key() {
+  return "guess:{guild.id}:{author.id}"
+}
+
+on button game_guess {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  session_set(guess_key(), {target: random_int(1, 9), left: 3}, {ttl_seconds: 1800})
+  update {
+    content "🔢 **数字当て**\n1〜9の数字を当ててください。あと3回選べます（勝ち+20、負け-5）"
+    owner_only
+    timeout 180
+    buttons {
+      button guess_1 "1" style secondary
+      button guess_2 "2" style secondary
+      button guess_3 "3" style secondary
+      button guess_4 "4" style secondary
+      button guess_5 "5" style secondary
+      button guess_6 "6" style secondary
+      button guess_7 "7" style secondary
+      button guess_8 "8" style secondary
+      button guess_9 "9" style secondary
+    }
+  }
+}
+
+fn play_guess(pick: number) {
+  if not session_exists(guess_key()) {
+    reply ephemeral "数字当ては始まっていません。/game から始めてください。"
+    return
+  }
+  let state = session_get(guess_key(), {})
+  let target = dict_get(state, "target", 0)
+  let left = dict_get(state, "left", 0)
+  if pick == target {
+    session_delete(guess_key())
+    update "🔢 数字当て: {pick}、正解です！ +20 pt {settle(\"numberguess\", 20, \"win\")}"
+    disable buttons
+    return
+  }
+  left -= 1
+  let hint = "もっと大きい数字です"
+  if pick > target {
+    hint = "もっと小さい数字です"
+  }
+  if left <= 0 {
+    session_delete(guess_key())
+    update "🔢 数字当て: 外れました。正解は {target} でした。 -5 pt {settle(\"numberguess\", -5, \"lose\")}"
+    disable buttons
+  } else {
+    session_set(guess_key(), {target: target, left: left}, {ttl_seconds: 1800})
+    reply ephemeral "🔢 数字当て: {pick} は外れです。{hint}。あと{left}回選べます。"
+  }
+}
+
+on button guess_1 {
+  play_guess(1)
+}
+
+on button guess_2 {
+  play_guess(2)
+}
+
+on button guess_3 {
+  play_guess(3)
+}
+
+on button guess_4 {
+  play_guess(4)
+}
+
+on button guess_5 {
+  play_guess(5)
+}
+
+on button guess_6 {
+  play_guess(6)
+}
+
+on button guess_7 {
+  play_guess(7)
+}
+
+on button guess_8 {
+  play_guess(8)
+}
+
+on button guess_9 {
+  play_guess(9)
+}
+
+# 💡 クイズ: 正解番号をセッションへ保持します（勝ち+15、負け-5）
+fn quiz_key() {
+  return "quiz:{guild.id}:{author.id}"
+}
+
+on button game_quiz {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  let questions = [
+    {q: "日本の首都はどこですか？", a: ["東京", "大阪", "京都", "名古屋"], answer: 0},
+    {q: "1週間は何日ですか？", a: ["5日", "6日", "7日", "8日"], answer: 2},
+    {q: "水の化学式はどれですか？", a: ["CO2", "H2O", "O2", "NaCl"], answer: 1},
+    {q: "富士山の高さは約何メートルですか？", a: ["約2776m", "約3776m", "約4776m", "約1776m"], answer: 1},
+    {q: "2進数の「1010」を10進数にすると何ですか？", a: ["8", "10", "12", "20"], answer: 1}
+  ]
+  let picked = choice(questions)
+  session_set(quiz_key(), {answer: picked.answer, question: picked.q}, {ttl_seconds: 1800})
+  update {
+    content "❓ **クイズ**\n{picked.q}（勝ち+15、負け-5）"
+    owner_only
+    timeout 180
+    buttons {
+      button quiz_0 picked.a[0] style secondary
+      button quiz_1 picked.a[1] style secondary
+      button quiz_2 picked.a[2] style secondary
+      button quiz_3 picked.a[3] style secondary
+    }
+  }
+}
+
+fn answer_quiz(pick: number) {
+  if not session_exists(quiz_key()) {
+    reply ephemeral "出題中のクイズがありません。/game からクイズを始めてください。"
+    return
+  }
+  let state = session_get(quiz_key(), {})
+  let answer = dict_get(state, "answer", -1)
+  session_delete(quiz_key())
+  if pick == answer {
+    update "❓ クイズ: 正解です！ +15 pt {settle(\"quiz\", 15, \"win\")}"
+  } else {
+    update "❓ クイズ: 不正解でした。 -5 pt {settle(\"quiz\", -5, \"lose\")}"
+  }
+  disable buttons
+}
+
+on button quiz_0 {
+  answer_quiz(0)
+}
+
+on button quiz_1 {
+  answer_quiz(1)
+}
+
+on button quiz_2 {
+  answer_quiz(2)
+}
+
+on button quiz_3 {
+  answer_quiz(3)
+}
+
+# 💡 ルーレット: 赤・黒・緑を選んで即時判定します（赤黒+10、緑+50、負け-5）
+on button game_roulette {
+  update {
+    content "🎯 **ルーレット**\n色を選んでください（赤・黒は+10、緑は+50、外れは-5）"
+    owner_only
+    timeout 180
+    buttons {
+      button roulette_red "🔴 赤" style danger
+      button roulette_black "⚫ 黒" style secondary
+      button roulette_green "🟢 緑" style success
+    }
+  }
+}
+
+fn play_roulette(pick: string) {
+  if not can_play() {
+    reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    return
+  }
+  let number = random_int(0, 36)
+  let color_name = "黒"
+  if number == 0 {
+    color_name = "緑"
+  } else { if number % 2 == 1 {
+    color_name = "赤"
+  } }
+  if color_name == pick and pick == "緑" {
+    update "🎯 ルーレット: {number}（{color_name}） 緑が当たりました！ +50 pt {settle(\"roulette\", 50, \"win\")}"
+  } else { if color_name == pick {
+    update "🎯 ルーレット: {number}（{color_name}） 当たりました！ +10 pt {settle(\"roulette\", 10, \"win\")}"
+  } else {
+    update "🎯 ルーレット: {number}（{color_name}） 外れました。 -5 pt {settle(\"roulette\", -5, \"lose\")}"
+  } }
+  disable buttons
+}
+
+on button roulette_red {
+  play_roulette("赤")
+}
+
+on button roulette_black {
+  play_roulette("黒")
+}
+
+on button roulette_green {
+  play_roulette("緑")
+}
+
+# 📌 プロフィール・ランキング・管理
+command profile {
+  description "ポイントと戦績を表示します"
+  guild_only
+  only_in_channel_env "MINASEBOT_COMMAND_CHANNELS"
+  option user: user {
+    description "表示するユーザー（省略時は自分）"
+  }
+  let heading = "あなたのプロフィール"
+  if user exists {
+    # 💡 ブロック内のletは外側の同名変数を隠し、抜けると戻ります
+    let heading = "{user.name} のプロフィール"
+    let data = member_store_for(user)
+    reply "👤 **{heading}**\nポイント: {data.points} pt\nプレイ数: {data.plays}\n勝ち: {data.wins} / 負け: {data.losses} / 引き分け: {data.draws}\n勝率: {win_rate_text(data.wins, data.plays)}"
+    stop
+  }
+  reply "👤 **{heading}**\nポイント: {member_store.points} pt\nプレイ数: {member_store.plays}\n勝ち: {member_store.wins} / 負け: {member_store.losses} / 引き分け: {member_store.draws}\n勝率: {win_rate_text(member_store.wins, member_store.plays)}"
+}
+
+# 💡 勝率を「62.5%」のように整形します（プレイ0回は0.0%です）
+fn win_rate_text(wins: number, plays: number) {
+  if plays <= 0 {
+    return percent(0)
+  }
+  return percent(wins / plays)
+}
+
+command ranking {
+  description "ポイントランキングを表示します"
+  guild_only
+  only_in_channel_env "MINASEBOT_COMMAND_CHANNELS"
+  let lines = []
+  for row in top_members("points", 10) {
+    append(lines, "{row.rank}位 {row.name}: {row.value} pt")
+  }
+  if count(lines) == 0 {
+    reply "🏆 **ランキング**\nまだ記録がありません"
+    stop
+  }
+  reply "🏆 **ランキング**\n{join(lines, \"\\n\")}"
+}
+
+command game-points {
+  description "管理者用: ポイントを調整します"
+  permission manage_guild
+  guild_only
+  option member: member {
+    description "対象メンバー"
+    required
+  }
+  option amount: number {
+    description "増減量（-1000000〜1000000）"
+    min -1000000
+    max 1000000
+    required
+  }
+  option reason: string {
+    description "理由"
+    required
+  }
+  let data = member_store_for(member)
+  data.points += amount
+  append_record("game_logs", member, {game: "admin", delta: amount, outcome: "adjust", reason: reason})
+  reply ephemeral "{member.mention} のポイントを {amount} 調整しました（現在 {data.points} pt）理由: {reason}"
+}
+
+command game-logs {
+  description "管理者用: ゲーム履歴を表示します"
+  permission manage_guild
+  guild_only
+  option user: user {
+    description "対象ユーザー（省略時は全体）"
+  }
+  let lines = []
+  if user exists {
+    for entry in recent_records("game_logs", 20, user) {
+      append(lines, "{entry.game}: {entry.delta} pt（{entry.outcome}）")
+    }
+  } else {
+    for entry in recent_records("game_logs", 20) {
+      append(lines, "{entry.game}: {entry.delta} pt（{entry.outcome}）")
+    }
+  }
+  if count(lines) == 0 {
+    reply ephemeral "📜 履歴はまだありません"
+    stop
+  }
+  reply ephemeral "📜 **ゲーム履歴**\n{join(lines, \"\\n\")}"
+}
+
+command game-stats {
+  description "管理者用: ゲーム統計を表示します"
+  permission manage_guild
+  guild_only
+  reply ephemeral "📊 **全体統計**\n記録数: {count_records(\"game_logs\")}件\n参加メンバー: {store_count(\"member\", \"points\")}人\n総プレイ数: {store_sum(\"member\", \"plays\")}（全体勝率: {win_rate_text(store_sum(\"member\", \"wins\"), store_sum(\"member\", \"plays\"))}）\n総ポイント: {store_sum(\"member\", \"points\")} pt"
+}
+
+# 📌 /frame 額縁合成
+# 💡 添付画像を受け取り、外部コマンド連携（opt-in、bot宣言のexternal_commandsで
+# 💡 許可したものだけ）を先に試し、未設定・失敗時は組み込み画像処理
+# 💡 （process_imageで整形し、assets/frame.pngがあればoverlay_imageで重ねる）へ
+# 💡 倒して、結果画像を添付して返します。実画像処理への実接続はしません。
+# 💡 チャンネルは環境変数MINASEBOT_FRAME_CHANNELSで制限します
+# 💡 （未設定時は安全側としてどこでも使えません）
+command frame {
+  description "画像に額縁を付けて返します"
+  bot_permission attach_files
+  guild_only
+  only_in_channel_env "MINASEBOT_FRAME_CHANNELS"
+  option image: attachment {
+    description "額縁を付ける画像"
+    required
+    extensions png, jpg, jpeg, webp
+    max_size 10000000
+  }
+  let input_path = "downloads/frame-input-{author.id}.{image.extension}"
+  let output_path = "generated/framed-{author.id}.png"
+  let saved = download_attachment(image, input_path, {max_size: 10000000, extensions: ["png", "jpg", "jpeg", "webp"], overwrite: true})
+  try {
+    let result = run_external("frame", [input_path, output_path])
+    if result.exit_code == 0 {
+      reply "🖼️ 額縁を付けました（外部コマンド連携）" attach local_file(output_path)
+      stop
+    }
+    log warn "外部コマンドframeが失敗しました（exit_code {result.exit_code}）。組み込み画像処理へ倒します"
+  } catch error {
+    log warn "外部コマンドframeは未実行です: {error.message}。組み込み画像処理へ倒します"
+  }
+  let processed = process_image(saved, output_path, {width: 800, overwrite: true})
+  try {
+    let framed = overlay_image(processed, local_file("assets/frame.png"), "generated/framed-overlay-{author.id}.png", {width: 800, overwrite: true})
+    let info = image_info(framed)
+    reply "🖼️ 額縁を付けました（組み込み画像処理、{info.width}×{info.height}）" attach framed
+  } catch error {
+    let info = image_info(processed)
+    reply "🖼️ 画像を整形しました（額縁素材assets/frame.pngが無いため額縁なし、{info.width}×{info.height}）" attach processed
+  }
+}

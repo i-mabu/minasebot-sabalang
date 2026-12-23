@@ -1,0 +1,37 @@
+{
+  "expect": {
+    "command:omikuji": [
+      "今日のおみくじ"
+    ],
+    "command:random": [
+      "今日のひとことガチャ"
+    ],
+    "command:today": [
+      "今日の○○"
+    ],
+    "command:game": [
+      "このコマンドは決められたチャンネルでだけ使えます"
+    ],
+    "command:profile": [
+      "このコマンドは決められたチャンネルでだけ使えます"
+    ],
+    "command:ranking": [
+      "このコマンドは決められたチャンネルでだけ使えます"
+    ],
+    "command:game-points": [
+      "ポイントを"
+    ],
+    "command:game-logs": [
+      "履歴"
+    ],
+    "command:game-stats": [
+      "全体統計"
+    ],
+    "command:frame": [
+      "このコマンドは決められたチャンネルでだけ使えます"
+    ],
+    "schedule:presence_rotation": [
+      "現在時刻"
+    ]
+  }
+}
