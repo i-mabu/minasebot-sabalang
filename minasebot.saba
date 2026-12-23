@@ -1,9 +1,9 @@
-# 📌 SabaLang版「水無瀬組」試作（v0.20.0追随）
+# 📌 SabaLang版「水無瀬組」試作（v0.21.0追随）
 # 💡 本番置き換え用ではありません。実Discord接続は未確認です。トークンは使いません
 # 💡 日付・時刻でおみくじを日替わり固定し、プレゼンスを1分周期で交互表示し、
 # 💡 チャンネル制限・実行ログ・数値整形・ブロックスコープを使い、拡張ゲーム
-# 💡 4種をセッション状態で実装し、/frameは添付受け取り＋画像処理組み込み＋
-# 💡 外部コマンド連携（opt-in）の形にしました。既存DB移行はREADMEの
+# 💡 4種をセッション状態で実装し、/frameは添付受け取り＋frame_imageで
+# 💡 素材なしに額縁を生成する形にしました。既存DB移行はREADMEの
 # 💡 import-store手順で行い、実DBには触れません
 bot "minasebot-prototype" {
   intents guilds, guild_messages, message_content
@@ -13,11 +13,6 @@ bot "minasebot-prototype" {
   execution_log enabled
   env {
     allow "MINASEBOT_COMMAND_CHANNELS", "MINASEBOT_FRAME_CHANNELS"
-  }
-  # 💡 /frameの外部コマンド連携は明示opt-inです。実コマンドのパスへ
-  # 💡 差し替えてください（未差し替え・失敗時は組み込み画像処理へ倒します）
-  external_commands {
-    allow "frame" command "/path/to/frame" timeout 30
   }
 }
 
@@ -886,10 +881,9 @@ command game-stats {
 }
 
 # 📌 /frame 額縁合成
-# 💡 添付画像を受け取り、外部コマンド連携（opt-in、bot宣言のexternal_commandsで
-# 💡 許可したものだけ）を先に試し、未設定・失敗時は組み込み画像処理
-# 💡 （process_imageで整形し、assets/frame.pngがあればoverlay_imageで重ねる）へ
-# 💡 倒して、結果画像を添付して返します。実画像処理への実接続はしません。
+# 💡 添付画像を受け取り、frame_imageで素材なしに額縁を生成して返します。
+# 💡 スタイル（金/木/黒/白/銀）・影の有無・タイトル/作者プレートは
+# 💡 現行suzushiroの仕様に寄せたオプションです（影は既定で有効）。
 # 💡 チャンネルは環境変数MINASEBOT_FRAME_CHANNELSで制限します
 # 💡 （未設定時は安全側としてどこでも使えません）
 command frame {
@@ -904,32 +898,52 @@ command frame {
     extensions png, jpg, jpeg, webp
     max_size 10000000
   }
+  option style: string {
+    description "額縁のスタイル（既定は金）"
+    default "gold"
+    choices {
+      choice "金" "gold"
+      choice "木" "wood"
+      choice "黒" "black"
+      choice "白" "white"
+      choice "銀" "silver"
+    }
+  }
+  option shadow: boolean {
+    description "壁と影を付ける（既定で有効）"
+    default true
+  }
+  option title: string {
+    description "プレートに刻むタイトル（任意）"
+    max_length 100
+  }
+  option author_name: string {
+    description "プレートに刻む作者名（任意）"
+    max_length 100
+  }
   # 💡 保存先は書き込み可能なdata配下（読み取り専用配置でも動くように）
   let run_id = random_int(0, 999999999)
   let input_path = "data/downloads/frame-input-{author.id}-{run_id}.{image.extension}"
   let output_path = "data/generated/framed-{author.id}-{run_id}.png"
+  let style_label = "金"
+  if style == "wood" {
+    style_label = "木"
+  }
+  if style == "black" {
+    style_label = "黒"
+  }
+  if style == "white" {
+    style_label = "白"
+  }
+  if style == "silver" {
+    style_label = "銀"
+  }
   # 💡 壊れた画像や取得失敗でも、汎用エラーではなく案内を返します
   try {
     let saved = download_attachment(image, input_path, {max_size: 10000000, extensions: ["png", "jpg", "jpeg", "webp"], overwrite: true})
-    try {
-      let result = run_external("frame", [input_path, output_path])
-      if result.exit_code == 0 {
-        reply "🖼️ 額縁を付けました（外部コマンド連携）" attach local_file(output_path)
-        stop
-      }
-      log warn "外部コマンドframeが失敗しました（exit_code {result.exit_code}）。組み込み画像処理へ倒します"
-    } catch error {
-      log warn "外部コマンドframeは未実行です: {error.message}。組み込み画像処理へ倒します"
-    }
-    let processed = process_image(saved, output_path, {width: 800, overwrite: true})
-    try {
-      let framed = overlay_image(processed, local_file("assets/frame.png"), "data/generated/framed-overlay-{author.id}-{run_id}.png", {width: 800, overwrite: true})
-      let info = image_info(framed)
-      reply "🖼️ 額縁を付けました（組み込み画像処理、{info.width}×{info.height}）" attach framed
-    } catch error {
-      let info = image_info(processed)
-      reply "🖼️ 画像を整形しました（額縁素材assets/frame.pngが無いため額縁なし、{info.width}×{info.height}）" attach processed
-    }
+    let framed = frame_image(saved, output_path, {width: 800, style: style, shadow: shadow, title: title, author: author_name, overwrite: true})
+    let info = image_info(framed)
+    reply "🖼️ 額縁を付けました（{style_label}、{info.width}×{info.height}）" attach framed
   } catch error {
     log warn "frame処理に失敗しました: {error.message}"
     reply ephemeral "🖼️ 画像を処理できませんでした。別の画像で試してください（png / jpg / jpeg / webp、10MBまで）。"
