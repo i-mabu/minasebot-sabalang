@@ -29,6 +29,7 @@ store member {
   draws: number default 0
   omikuji_date: string default ""
   omikuji_index: number default -1
+  rescue_date: string default ""
 }
 
 # 💡 プレゼンス交互表示の切り替え状態です
@@ -56,12 +57,12 @@ fn omikuji_list() {
 # 💡 今日のおみくじは日付ごとに固定し、同じ日は何度引いても同じ結果です
 fn omikuji_text() {
   let fortunes = omikuji_list()
-  if member_store.omikuji_date == today() and member_store.omikuji_index >= 0 {
+  if member_store.omikuji_date == today() and member_store.omikuji_index >= 0 and member_store.omikuji_index < count(fortunes) {
     return fortunes[member_store.omikuji_index]
   }
   let index = random_int(0, count(fortunes) - 1)
-  member_store.omikuji_date = today()
   member_store.omikuji_index = index
+  member_store.omikuji_date = today()
   return fortunes[index]
 }
 
@@ -103,6 +104,9 @@ fn today_text() {
 
 # 💡 結果を保存して履歴にも残し、表示文を返す
 fn settle(game: string, delta: number, outcome: string) {
+  if member_store.points + delta < 0 {
+    delta = 0 - member_store.points
+  }
   member_store.points += delta
   member_store.plays += 1
   if outcome == "win" {
@@ -155,11 +159,11 @@ schedule presence_rotation {
 }
 
 # 💡 テキストコマンドは、環境変数で許可チャンネルが設定されている場合だけ
-# 💡 そのチャンネルに制限します（未設定時はどこでも使えます）
+# 💡 そのチャンネルで使えます（未設定時はスラッシュと同じく安全側で無効）
 fn text_command_allowed() {
   let allowed = env_list("MINASEBOT_COMMAND_CHANNELS")
   if count(allowed) == 0 {
-    return true
+    return false
   }
   return allowed contains channel.id
 }
@@ -217,6 +221,13 @@ command game {
   description "ミニゲームのメニューを開きます"
   guild_only
   only_in_channel_env "MINASEBOT_COMMAND_CHANNELS"
+  cooldown 5 seconds per user
+  # 💡 破産救済: 5pt未満なら1日1回だけ20ptまで補填します
+  if member_store.points < 5 and member_store.rescue_date != today() {
+    member_store.rescue_date = today()
+    member_store.points = 20
+    append_record("game_logs", member, {game: "rescue", delta: 20, outcome: "adjust"})
+  }
   session_set(game_menu_key(), {state: "menu"}, {ttl_seconds: 180})
   reply {
     content "🎮 ミニゲームを選んでください（現在 {member_store.points} pt）"
@@ -782,8 +793,11 @@ command profile {
 
 # 💡 勝率を「62.5%」のように整形します（プレイ0回は0.0%です）
 fn win_rate_text(wins: number, plays: number) {
-  if plays <= 0 {
+  if plays <= 0 or wins <= 0 {
     return percent(0)
+  }
+  if wins >= plays {
+    return percent(1)
   }
   return percent(wins / plays)
 }
@@ -820,8 +834,21 @@ command game-points {
   option reason: string {
     description "理由"
     required
+    max_length 200
+  }
+  if member.bot {
+    reply ephemeral "Botのポイントは調整できません。"
+    stop
+  }
+  if amount == 0 {
+    reply ephemeral "増減量に0は指定できません。"
+    stop
   }
   let data = member_store_for(member)
+  if data.points + amount < 0 {
+    reply ephemeral "ポイントが0未満になる調整はできません（現在 {data.points} pt）。"
+    stop
+  }
   data.points += amount
   append_record("game_logs", member, {game: "admin", delta: amount, outcome: "adjust", reason: reason})
   reply ephemeral "{member.mention} のポイントを {amount} 調整しました（現在 {data.points} pt）理由: {reason}"
@@ -870,6 +897,7 @@ command frame {
   bot_permission attach_files
   guild_only
   only_in_channel_env "MINASEBOT_FRAME_CHANNELS"
+  cooldown 10 seconds per user
   option image: attachment {
     description "額縁を付ける画像"
     required
@@ -877,8 +905,9 @@ command frame {
     max_size 10000000
   }
   # 💡 保存先は書き込み可能なdata配下（読み取り専用配置でも動くように）
-  let input_path = "data/downloads/frame-input-{author.id}.{image.extension}"
-  let output_path = "data/generated/framed-{author.id}.png"
+  let run_id = random_int(0, 999999999)
+  let input_path = "data/downloads/frame-input-{author.id}-{run_id}.{image.extension}"
+  let output_path = "data/generated/framed-{author.id}-{run_id}.png"
   # 💡 壊れた画像や取得失敗でも、汎用エラーではなく案内を返します
   try {
     let saved = download_attachment(image, input_path, {max_size: 10000000, extensions: ["png", "jpg", "jpeg", "webp"], overwrite: true})
@@ -894,7 +923,7 @@ command frame {
     }
     let processed = process_image(saved, output_path, {width: 800, overwrite: true})
     try {
-      let framed = overlay_image(processed, local_file("assets/frame.png"), "data/generated/framed-overlay-{author.id}.png", {width: 800, overwrite: true})
+      let framed = overlay_image(processed, local_file("assets/frame.png"), "data/generated/framed-overlay-{author.id}-{run_id}.png", {width: 800, overwrite: true})
       let info = image_info(framed)
       reply "🖼️ 額縁を付けました（組み込み画像処理、{info.width}×{info.height}）" attach framed
     } catch error {
