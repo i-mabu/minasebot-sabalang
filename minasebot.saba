@@ -1,11 +1,18 @@
 # 📌 SabaLang版「水無瀬組」試作（v0.21.0追随）
-# 💡 本番置き換え用ではありません。実Discord接続は未確認です。トークンは使いません
+# 💡 本番置き換え用ではありません。トークンはコードへ書きません
+# 💡 2026-12-23〜24にテスト用Botで実Discord接続し、/omikuji・/game・
+# 💡 /profile・/ranking・Quiz・/frame（額縁生成含む）の動作を確認済みです。
+# 💡 それ以外（/random・/today、テキストコマンド、Quiz以外のゲーム、
+# 💡 管理系コマンド等）は偽Discordまでの確認です
 # 💡 日付・時刻でおみくじを日替わり固定し、プレゼンスを1分周期で交互表示し、
 # 💡 チャンネル制限・実行ログ・数値整形・ブロックスコープを使い、拡張ゲーム
 # 💡 4種をセッション状態で実装し、/frameは添付受け取り＋frame_imageで
 # 💡 素材なしに額縁を生成する形にしました。既存DB移行はREADMEの
 # 💡 import-store手順で行い、実DBには触れません
 bot "minasebot-prototype" {
+  # 💡 intent名は本体v0.20.4で対応表が入り実接続でも有効になりました。
+  # 💡 message_contentは特権intentのため、Developer Portal側での
+  # 💡 有効化が前提です（テキストコマンドの本文取得に使います）
   intents guilds, guild_messages, message_content
   timezone "Asia/Tokyo"
   presence online playing "起動直後"
@@ -224,6 +231,8 @@ command game {
     append_record("game_logs", member, {game: "rescue", delta: 20, outcome: "adjust"})
   }
   session_set(game_menu_key(), {state: "menu"}, {ttl_seconds: 180})
+  # 💡 ボタン9件は5件で1行・最大5行の部品容量内（2行）で、
+  # 💡 本体v0.20.4以降は容量超過を検査で弾きます
   reply {
     content "🎮 ミニゲームを選んでください（現在 {member_store.points} pt）"
     owner_only
@@ -886,6 +895,8 @@ command game-stats {
 # 💡 現行suzushiroの仕様に寄せたオプションです（影は既定で有効）。
 # 💡 チャンネルは環境変数MINASEBOT_FRAME_CHANNELSで制限します
 # 💡 （未設定時は安全側としてどこでも使えません）
+# 💡 画像処理で応答が長引いても本体が2秒で自動deferするため
+# 💡 （v0.20.2）、明示的なdeferは書きません
 command frame {
   description "画像に額縁を付けて返します"
   bot_permission attach_files
@@ -938,7 +949,9 @@ command frame {
   if style == "silver" {
     style_label = "銀"
   }
-  # 💡 壊れた画像や取得失敗でも、汎用エラーではなく案内を返します
+  # 💡 壊れた画像や取得失敗、保存先への書き込み失敗は日本語の
+  # 💡 SabaErrorとして捕捉できるため（v0.20.3〜v0.20.4）、
+  # 💡 汎用エラーではなく案内を返します
   try {
     let saved = download_attachment(image, input_path, {max_size: 10000000, extensions: ["png", "jpg", "jpeg", "webp"], overwrite: true})
     let framed = frame_image(saved, output_path, {width: 800, style: style, shadow: shadow, title: title, author: author_name, overwrite: true})
