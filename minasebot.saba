@@ -1,4 +1,4 @@
-# 📌 SabaLang版「水無瀬組」試作（v0.21.0追随）
+# 📌 SabaLang版「水無瀬組」試作（v0.22.0追随）
 # 💡 本番置き換え用ではありません。トークンはコードへ書きません
 # 💡 2026-12-23〜24にテスト用Botで実Discord接続し、/omikuji・/game・
 # 💡 /profile・/ranking・Quiz・/frame（額縁生成含む）の動作を確認済みです。
@@ -9,6 +9,9 @@
 # 💡 4種をセッション状態で実装し、/frameは添付受け取り＋frame_imageで
 # 💡 素材なしに額縁を生成する形にしました。既存DB移行はREADMEの
 # 💡 import-store手順で行い、実DBには触れません
+# 💡 v0.22.0追随: 永続部品の登録漏れ解消・容量分割、ボタン連打ロック、
+# 💡 画像処理の別スレッド化・展開爆弾対策、Bot権限ゲートのチャンネル
+# 💡 上書き反映は本体側で効き、試作側の回避策はありませんでした
 bot "minasebot-prototype" {
   # 💡 intent名は本体v0.20.4で対応表が入り実接続でも有効になりました。
   # 💡 message_contentは特権intentのため、Developer Portal側での
