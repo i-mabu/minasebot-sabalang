@@ -876,8 +876,9 @@ command frame {
     extensions png, jpg, jpeg, webp
     max_size 10000000
   }
-  let input_path = "downloads/frame-input-{author.id}.{image.extension}"
-  let output_path = "generated/framed-{author.id}.png"
+  # 💡 保存先は書き込み可能なdata配下（読み取り専用配置でも動くように）
+  let input_path = "data/downloads/frame-input-{author.id}.{image.extension}"
+  let output_path = "data/generated/framed-{author.id}.png"
   # 💡 壊れた画像や取得失敗でも、汎用エラーではなく案内を返します
   try {
     let saved = download_attachment(image, input_path, {max_size: 10000000, extensions: ["png", "jpg", "jpeg", "webp"], overwrite: true})
@@ -893,7 +894,7 @@ command frame {
     }
     let processed = process_image(saved, output_path, {width: 800, overwrite: true})
     try {
-      let framed = overlay_image(processed, local_file("assets/frame.png"), "generated/framed-overlay-{author.id}.png", {width: 800, overwrite: true})
+      let framed = overlay_image(processed, local_file("assets/frame.png"), "data/generated/framed-overlay-{author.id}.png", {width: 800, overwrite: true})
       let info = image_info(framed)
       reply "🖼️ 額縁を付けました（組み込み画像処理、{info.width}×{info.height}）" attach framed
     } catch error {
