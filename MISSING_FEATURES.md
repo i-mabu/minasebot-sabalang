@@ -53,4 +53,4 @@ P0（乱数・リスト・関数・store列挙・履歴）とハイフン付き�
 - 既存DB（現行 `games.db`）からの移行の実施（手順はREADMEに記載。実DBには触れていません）
 - 実Discord接続での動作確認、実画像処理・外部コマンドへの実接続
 - 本番デプロイ、トークン設定
-- GitHubへの公開・push
+- （解消済み）GitHubへの公開・push: 2026-12-23に i-mabu/minasebot-sabalang として公開しました

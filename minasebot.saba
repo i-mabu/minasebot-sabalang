@@ -122,6 +122,20 @@ fn can_play() {
   return member_store.points >= 5
 }
 
+# 💡 /gameメニューは1回だけ遊べます。二重クリックや古いメニューからの
+# 💡 再実行でポイントが二重に増減しないよう、開始時に消費します
+fn game_menu_key() {
+  return "game_menu:{guild.id}:{author.id}"
+}
+
+fn consume_game_menu() {
+  if not session_exists(game_menu_key()) {
+    return false
+  }
+  session_delete(game_menu_key())
+  return true
+}
+
 on ready {
   set_presence online playing "起動して {duration_text(bot.uptime)}"
   log "水無瀬組（SabaLang試作）が起動しました"
@@ -203,6 +217,7 @@ command game {
   description "ミニゲームのメニューを開きます"
   guild_only
   only_in_channel_env "MINASEBOT_COMMAND_CHANNELS"
+  session_set(game_menu_key(), {state: "menu"}, {ttl_seconds: 180})
   reply {
     content "🎮 ミニゲームを選んでください（現在 {member_store.points} pt）"
     owner_only
@@ -226,6 +241,10 @@ on button game_dice {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
     stop
   }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+    stop
+  }
   let mine = random_int(1, 6)
   let bot_roll = random_int(1, 6)
   if mine > bot_roll {
@@ -241,6 +260,10 @@ on button game_dice {
 }
 
 on button game_coin {
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+    stop
+  }
   let side = choice(["表", "裏"])
   update "🪙 {side}が出ました {settle(\"coin\", 0, \"draw\")}"
   disable buttons
@@ -276,6 +299,10 @@ on button rps_rock {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
     stop
   }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+    stop
+  }
   update play_rps(0)
   disable buttons
 }
@@ -283,6 +310,10 @@ on button rps_rock {
 on button rps_scissors {
   if not can_play() {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
     stop
   }
   update play_rps(1)
@@ -294,6 +325,10 @@ on button rps_paper {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
     stop
   }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+    stop
+  }
   update play_rps(2)
   disable buttons
 }
@@ -301,6 +336,10 @@ on button rps_paper {
 on button game_slot {
   if not can_play() {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
     stop
   }
   let symbols = ["🍒", "🍋", "🍊", "🍇", "🔔", "⭐", "7️⃣"]
@@ -319,9 +358,15 @@ on button game_slot {
   disable buttons
 }
 
+fn highlow_key() {
+  return "highlow:{guild.id}:{author.id}"
+}
+
 on button game_highlow {
+  let current = random_int(1, 13)
+  session_set(highlow_key(), {current: current}, {ttl_seconds: 180})
   update {
-    content "🃏 HIGH & LOW: 次のカードは今より大きい？小さい？（勝ち+20、負け-5）"
+    content "🃏 HIGH & LOW: 今のカードは {current} です。次のカードは大きい？小さい？（勝ち+20、負け-5）"
     owner_only
     timeout 180
     buttons {
@@ -332,7 +377,9 @@ on button game_highlow {
 }
 
 fn play_highlow(guess_high: boolean) {
-  let current = random_int(1, 13)
+  let state = session_get(highlow_key(), {})
+  let current = dict_get(state, "current", 0)
+  session_delete(highlow_key())
   let next_card = random_int(1, 13)
   if current == next_card {
     return "🃏 {current} → {next_card}: 引き分け {settle(\"highlow\", 0, \"draw\")}"
@@ -349,6 +396,14 @@ on button highlow_high {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
     stop
   }
+  if not session_exists(highlow_key()) {
+    reply ephemeral "HIGH & LOWは始まっていません。/game から始めてください。"
+    stop
+  }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+    stop
+  }
   update play_highlow(true)
   disable buttons
 }
@@ -356,6 +411,14 @@ on button highlow_high {
 on button highlow_low {
   if not can_play() {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  if not session_exists(highlow_key()) {
+    reply ephemeral "HIGH & LOWは始まっていません。/game から始めてください。"
+    stop
+  }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
     stop
   }
   update play_highlow(false)
@@ -409,6 +472,10 @@ fn blackjack_key() {
 on button game_blackjack {
   if not can_play() {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
     stop
   }
   let player_hand = [draw_card(), draw_card()]
@@ -484,6 +551,10 @@ fn guess_key() {
 on button game_guess {
   if not can_play() {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
+    stop
+  }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
     stop
   }
   session_set(guess_key(), {target: random_int(1, 9), left: 3}, {ttl_seconds: 1800})
@@ -580,6 +651,10 @@ on button game_quiz {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
     stop
   }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+    stop
+  }
   let questions = [
     {q: "日本の首都はどこですか？", a: ["東京", "大阪", "京都", "名古屋"], answer: 0},
     {q: "1週間は何日ですか？", a: ["5日", "6日", "7日", "8日"], answer: 2},
@@ -653,6 +728,10 @@ fn play_roulette(pick: string) {
     reply ephemeral "ポイントが足りません（現在 {member_store.points} pt）"
     return
   }
+  if not consume_game_menu() {
+    reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+    return
+  }
   let number = random_int(0, 36)
   let color_name = "黒"
   if number == 0 {
@@ -693,7 +772,7 @@ command profile {
   let heading = "あなたのプロフィール"
   if user exists {
     # 💡 ブロック内のletは外側の同名変数を隠し、抜けると戻ります
-    let heading = "{user.name} のプロフィール"
+    let heading = "{user.display_name} のプロフィール"
     let data = member_store_for(user)
     reply "👤 **{heading}**\nポイント: {data.points} pt\nプレイ数: {data.plays}\n勝ち: {data.wins} / 負け: {data.losses} / 引き分け: {data.draws}\n勝率: {win_rate_text(data.wins, data.plays)}"
     stop
@@ -715,7 +794,7 @@ command ranking {
   only_in_channel_env "MINASEBOT_COMMAND_CHANNELS"
   let lines = []
   for row in top_members("points", 10) {
-    append(lines, "{row.rank}位 {row.name}: {row.value} pt")
+    append(lines, "{row.rank}位 <@{row.member_id}>: {row.value} pt")
   }
   if count(lines) == 0 {
     reply "🏆 **ランキング**\nまだ記録がありません"
@@ -732,7 +811,7 @@ command game-points {
     description "対象メンバー"
     required
   }
-  option amount: number {
+  option amount: integer {
     description "増減量（-1000000〜1000000）"
     min -1000000
     max 1000000
@@ -799,24 +878,30 @@ command frame {
   }
   let input_path = "downloads/frame-input-{author.id}.{image.extension}"
   let output_path = "generated/framed-{author.id}.png"
-  let saved = download_attachment(image, input_path, {max_size: 10000000, extensions: ["png", "jpg", "jpeg", "webp"], overwrite: true})
+  # 💡 壊れた画像や取得失敗でも、汎用エラーではなく案内を返します
   try {
-    let result = run_external("frame", [input_path, output_path])
-    if result.exit_code == 0 {
-      reply "🖼️ 額縁を付けました（外部コマンド連携）" attach local_file(output_path)
-      stop
+    let saved = download_attachment(image, input_path, {max_size: 10000000, extensions: ["png", "jpg", "jpeg", "webp"], overwrite: true})
+    try {
+      let result = run_external("frame", [input_path, output_path])
+      if result.exit_code == 0 {
+        reply "🖼️ 額縁を付けました（外部コマンド連携）" attach local_file(output_path)
+        stop
+      }
+      log warn "外部コマンドframeが失敗しました（exit_code {result.exit_code}）。組み込み画像処理へ倒します"
+    } catch error {
+      log warn "外部コマンドframeは未実行です: {error.message}。組み込み画像処理へ倒します"
     }
-    log warn "外部コマンドframeが失敗しました（exit_code {result.exit_code}）。組み込み画像処理へ倒します"
+    let processed = process_image(saved, output_path, {width: 800, overwrite: true})
+    try {
+      let framed = overlay_image(processed, local_file("assets/frame.png"), "generated/framed-overlay-{author.id}.png", {width: 800, overwrite: true})
+      let info = image_info(framed)
+      reply "🖼️ 額縁を付けました（組み込み画像処理、{info.width}×{info.height}）" attach framed
+    } catch error {
+      let info = image_info(processed)
+      reply "🖼️ 画像を整形しました（額縁素材assets/frame.pngが無いため額縁なし、{info.width}×{info.height}）" attach processed
+    }
   } catch error {
-    log warn "外部コマンドframeは未実行です: {error.message}。組み込み画像処理へ倒します"
-  }
-  let processed = process_image(saved, output_path, {width: 800, overwrite: true})
-  try {
-    let framed = overlay_image(processed, local_file("assets/frame.png"), "generated/framed-overlay-{author.id}.png", {width: 800, overwrite: true})
-    let info = image_info(framed)
-    reply "🖼️ 額縁を付けました（組み込み画像処理、{info.width}×{info.height}）" attach framed
-  } catch error {
-    let info = image_info(processed)
-    reply "🖼️ 画像を整形しました（額縁素材assets/frame.pngが無いため額縁なし、{info.width}×{info.height}）" attach processed
+    log warn "frame処理に失敗しました: {error.message}"
+    reply ephemeral "🖼️ 画像を処理できませんでした。別の画像で試してください（png / jpg / jpeg / webp、10MBまで）。"
   }
 }
