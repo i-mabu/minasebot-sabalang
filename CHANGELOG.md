@@ -1,0 +1,11 @@
+# 📝 更新履歴
+
+## [Unreleased]
+
+- CIワークフローを追加した。pushとPRで、SabaLang本体v0.22.0
+  （タグ固定、discord/image拡張込み）を入れて全`.saba`の
+  `saba check`と`saba test .`（偽Discord、実Discordへは接続しない）
+  を回す。テスト件数が減った場合と、`.saba`へ実ID・トークンらしい
+  値が混ざった場合は失敗として出す
+- `.gitignore`へstore DBのWAL/SHM・`.env.*`・生成フォルダの
+  除外を追加した

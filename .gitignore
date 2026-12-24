@@ -1,6 +1,11 @@
-*.store.db
-__pycache__/
+# 📌 試作の生成物と秘密情報を除外する
 .env
+.env.*
+!.env.example
+*.store.db
+*.store.db-wal
+*.store.db-shm
+__pycache__/
 recordings/
 data/downloads/
 data/generated/

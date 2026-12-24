@@ -81,6 +81,8 @@ saba test .                  # 偽Discordでテスト（接続しません）
 
 ## 検証
 
+GitHub ActionsのCIでも、pushとPRごとに本体v0.22.0（タグ固定）で全`.saba`の`saba check`と`saba test .`を回します（実Discordへは接続しません）。
+
 本体v0.22.0で検査と偽Discordのテストを確認しました。
 
 ```bash
