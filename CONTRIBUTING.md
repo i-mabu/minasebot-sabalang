@@ -23,3 +23,27 @@
   and commits are GPG-signed.
 - Never write secrets or personal information in issues or pull
   requests; mask them first.
+
+## Dependency updates
+
+- The SabaLang core version's source of truth is `sabalang-version.txt`;
+  the core is commit-pinned and transitive dependencies are version-pinned
+  in `requirements.lock.txt`. Do not write another pin in CI or the
+  README. Install with `pip install -r requirements.lock.txt`.
+- To raise the core, update `sabalang-version.txt`, the lock commit and
+  transitive pins, and the README version mentions in the same change, and
+  pass `python scripts/check_dependencies.py --installed`,
+  `pip-audit -r requirements.lock.txt --no-deps --disable-pip`, and
+  `saba check` / `saba test .`. Updating only one side is stopped by the
+  CI consistency check. Deploying to the test placement is a separate
+  decision.
+- Dependency updates also arrive as Dependabot PRs (weekly; minor/patch
+  grouped, major separate, GitHub Actions included). Raise the core pin
+  manually as above and treat PRs as verification material. Merge only
+  when CI is green.
+- Audit exclusions are allowed one at a time, only when no fixed version
+  exists, with the reason and confirmation date recorded (currently
+  Pillow 13.0.0 CVE-2026-137940, confirmed 2026-12-25). Remove the
+  exclusion and upgrade once a fix is released.
+- To roll back, revert the update commit so the version file and lockfile
+  return together. Never revert only one of them.
