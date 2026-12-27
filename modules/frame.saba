@@ -1,0 +1,60 @@
+# 📌 額縁モジュール（/frame）
+# 💡 合成はSabaLang本体組み込みのframe_image（Python/Pillow）で行います。
+# 💡 外部スクリプト連携（external_commands + run_external）も本体に
+# 💡 ありますが、現行版のscripts/frame_image.pyと同等のスタイル
+# 💡 （金/木/黒/白/銀）・壁と影・銘板（タイトル/作者）を組み込みで
+# 💡 生成でき、実Discord確認済みのため、補助スクリプトやフォント同梱
+# 💡 なしで運用できる組み込み方式を採用します。銘板の文字は本体側の
+# 💡 フォントで描くため、現行版のNotoSansJPとは字形が異なります
+command frame {
+  description "添付した画像を額縁に入れた合成画像を作ります"
+  bot_permission attach_files
+  option image: attachment {
+    description "額縁に入れる画像"
+    required
+    extensions png, jpg, jpeg, webp, gif
+    max_size 8388608
+  }
+  option style: string {
+    description "額縁の種類（既定: 金）"
+    default "gold"
+    choices {
+      choice "金" "gold"
+      choice "木" "wood"
+      choice "黒" "black"
+      choice "白" "white"
+      choice "銀" "silver"
+    }
+  }
+  option shadow: boolean {
+    description "壁に掛けたような影を付けるか（既定: 付ける）"
+    default true
+  }
+  option title: string {
+    description "銘板に入れるタイトル（任意）"
+    max_length 60
+  }
+  option author_name: string {
+    description "銘板に入れる作者名（任意）"
+    max_length 40
+  }
+  if not channel_allowed(env("COMMAND_CHANNELS_FRAME")) {
+    reply ephemeral channel_restriction_message("frame", env("COMMAND_CHANNELS_FRAME"))
+    stop
+  }
+  # 💡 保存先は書き込み可能なdata配下です。画像処理で応答が長引いても
+  # 💡 本体が自動でdeferし、処理自体も別スレッドで行われます
+  let run_id = random_int(0, 999999999)
+  let input_path = "data/downloads/frame-input-{author.id}-{run_id}.{image.extension}"
+  let output_path = "data/generated/framed-{author.id}-{run_id}.png"
+  try {
+    let saved = download_attachment(image, input_path, {max_size: 8388608, extensions: ["png", "jpg", "jpeg", "webp", "gif"], overwrite: true})
+    let framed = frame_image(saved, output_path, {style: style, shadow: shadow, title: title, author: author_name, overwrite: true})
+    reply {
+      attach framed
+    }
+  } catch error {
+    log warn "額縁合成に失敗しました: {error.message}"
+    reply ephemeral "❌ 合成に失敗しました。画像形式（PNG / JPEG / WebP / GIF）とサイズ（8MB以下）を確認して、もう一度お試しください。繰り返す場合は管理者にお知らせください。"
+  }
+}

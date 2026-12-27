@@ -1,4 +1,4 @@
-# 📌 試作の生成物と秘密情報を除外する
+# 📌 生成物と秘密情報を除外する
 .env
 .env.*
 !.env.example
@@ -9,3 +9,7 @@ __pycache__/
 recordings/
 data/downloads/
 data/generated/
+backups/
+*.db
+*.db-wal
+*.db-shm

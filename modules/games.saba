@@ -1,0 +1,1108 @@
+# 📌 ゲーム+ポイントモジュール
+# 💡 ポイント表は現行TypeScript版と一致させています:
+# 💡 blackjack 勝ち+25/負け-10/引き分け+5、roulette 勝ち+20/負け-10、
+# 💡 quiz 勝ち+15/負け-5、numberguess 勝ち+20/負け-5、dice +10/-5/0、
+# 💡 coin 0（表示のみ）、rps +15/-5/0、highlow +20/-5/0、
+# 💡 slots ジャックポット+50/当たり+15/外れ-5
+
+# 💡 精算できるか（残高が0未満にならないか）を先に確かめます。
+# 💡 現行版は不足時に記録せずエラーを返すため、丸め込みはしません
+fn can_settle(delta: number) {
+  return member_store.points + delta >= 0
+}
+
+fn reply_insufficient() {
+  reply ephemeral "❌ ポイントが不足しているため、このゲームを実行できません。\n所持ポイントは `/profile` で確認できます。"
+}
+
+# 💡 ゲーム別集計を更新します（systemは集計に入れません）
+fn update_game_stats(game: string, result: string, delta: number) {
+  let stats = global_store.game_stats
+  let row = dict_get(stats, game, {games: 0, wins: 0, losses: 0, draws: 0, points: 0})
+  dict_set(row, "games", dict_get(row, "games", 0) + 1)
+  if result == "win" or result == "jackpot" {
+    dict_set(row, "wins", dict_get(row, "wins", 0) + 1)
+  }
+  if result == "lose" {
+    dict_set(row, "losses", dict_get(row, "losses", 0) + 1)
+  }
+  if result == "draw" {
+    dict_set(row, "draws", dict_get(row, "draws", 0) + 1)
+  }
+  dict_set(row, "points", dict_get(row, "points", 0) + delta)
+  dict_set(stats, game, row)
+  global_store.game_stats = stats
+}
+
+# 💡 結果を保存して履歴にも残し、精算後のポイントを返します
+fn settle(game: string, delta: number, result: string, metadata: dict) {
+  let before = member_store.points
+  let after = before + delta
+  member_store.points = after
+  member_store.plays += 1
+  if result == "win" or result == "jackpot" {
+    member_store.wins += 1
+  }
+  if result == "lose" {
+    member_store.losses += 1
+  }
+  member_store.played = 1
+  append_record("game_logs", member, {game: game, result: result, delta: delta, points_before: before, points_after: after, username: author.username, metadata: metadata})
+  update_game_stats(game, result, delta)
+  return after
+}
+
+fn points_text(delta: number) {
+  if delta > 0 {
+    return "📈 +{delta}pt"
+  }
+  if delta < 0 {
+    return "📉 {delta}pt"
+  }
+  return "➖ 0pt"
+}
+
+fn result_color(result: string) {
+  if result == "win" or result == "jackpot" {
+    return "#00FF00"
+  }
+  if result == "lose" {
+    return "#FF0000"
+  }
+  return "#FFFF00"
+}
+
+# 💡 /gameメニューは現行版と同じく120秒だけ操作でき、結果画面から
+# 💡 「ゲーム選択に戻る」で続けて遊べます。期限切れの古いメニューや
+# 💡 拡張ゲームのボタンでは精算しません
+fn game_menu_key() {
+  return "game_menu:{guild.id}:{author.id}"
+}
+
+fn touch_game_menu() {
+  session_set(game_menu_key(), {state: "menu"}, {ttl_seconds: 120})
+}
+
+fn game_menu_active() {
+  return session_exists(game_menu_key())
+}
+
+# 💡 ゲームボタンも現行版と同じく/gameのチャンネル制限に従います
+fn game_button_allowed() {
+  if channel_allowed(env("COMMAND_CHANNELS_GAME")) {
+    return true
+  }
+  reply ephemeral channel_restriction_message("game", env("COMMAND_CHANNELS_GAME"))
+  return false
+}
+
+fn reply_menu_expired() {
+  reply ephemeral "このゲームは終了しています。/game から開き直してください。"
+}
+
+command game {
+  description "水無瀬組ミニゲーム（通常＋拡張）"
+  guild_only
+  if not channel_allowed(env("COMMAND_CHANNELS_GAME")) {
+    reply ephemeral channel_restriction_message("game", env("COMMAND_CHANNELS_GAME"))
+    stop
+  }
+  touch_game_menu()
+  reply {
+    embed {
+      title "🎮 {display_name()}ミニゲーム"
+      description "遊びたいゲームを選択してください！\n\n💰 所持ポイント: **{member_store.points}pt**"
+      field "🎲 ゲーム一覧" "🎲 サイコロ　+10 / -5\n🪙 コイントス　0pt\n✊ じゃんけん　+15 / -5\n🎯 HIGH & LOW　+20 / -5\n🎰 スロット　+15 / -5\n🎰 JACKPOT　+50\n\n✨ 拡張ゲーム: Blackjack / Roulette / Quiz / 数字当て"
+      color "#5865F2"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button game_dice "🎲 サイコロ" style primary
+      button game_coin "🪙 コイン" style primary
+      button game_rps "✊ じゃんけん" style success
+      button game_high "⬆️ HIGH" style secondary
+      button game_low "⬇️ LOW" style secondary
+      button game_slots "🎰 スロット" style danger
+      button game_blackjack "🃏 Blackjack" style primary
+      button game_roulette "🎯 Roulette" style danger
+      button game_quiz "❓ Quiz" style success
+      button game_guess "🔢 数字当て" style secondary
+    }
+  }
+}
+
+on button game_back {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  touch_game_menu()
+  update {
+    embed {
+      title "🎮 {display_name()}ミニゲーム"
+      description "遊びたいゲームを選択してください！\n\n💰 所持ポイント: **{member_store.points}pt**"
+      field "🎲 ゲーム一覧" "🎲 サイコロ　+10 / -5\n🪙 コイントス　0pt\n✊ じゃんけん　+15 / -5\n🎯 HIGH & LOW　+20 / -5\n🎰 スロット　+15 / -5\n🎰 JACKPOT　+50\n\n✨ 拡張ゲーム: Blackjack / Roulette / Quiz / 数字当て"
+      color "#5865F2"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button game_dice "🎲 サイコロ" style primary
+      button game_coin "🪙 コイン" style primary
+      button game_rps "✊ じゃんけん" style success
+      button game_high "⬆️ HIGH" style secondary
+      button game_low "⬇️ LOW" style secondary
+      button game_slots "🎰 スロット" style danger
+      button game_blackjack "🃏 Blackjack" style primary
+      button game_roulette "🎯 Roulette" style danger
+      button game_quiz "❓ Quiz" style success
+      button game_guess "🔢 数字当て" style secondary
+    }
+  }
+}
+
+on button game_dice {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  let mine = random_int(1, 6)
+  let bot_roll = random_int(1, 6)
+  let result = "draw"
+  let delta = 0
+  let text = "🤝 引き分け！"
+  if mine > bot_roll {
+    result = "win"
+    delta = 10
+    text = "🎉 あなたの勝ち！"
+  }
+  if mine < bot_roll {
+    result = "lose"
+    delta = -5
+    text = "😢 あなたの負け…"
+  }
+  if not can_settle(delta) {
+    reply_insufficient()
+    stop
+  }
+  let after = settle("dice", delta, result, {player: mine, bot: bot_roll})
+  update {
+    embed {
+      title "🎲 サイコロ"
+      description "{text}"
+      field "あなた" "🎲 {mine}" inline
+      field "Bot" "🎲 {bot_roll}" inline
+      field "ポイント変動" points_text(delta) inline
+      field "所持ポイント" "{after}pt"
+      color result_color(result)
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button game_back "🎮 ゲーム選択に戻る" style secondary
+    }
+  }
+}
+
+on button game_coin {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  let side = choice(["表", "裏"])
+  let after = settle("coin", 0, "draw", {result: side})
+  update {
+    embed {
+      title "🪙 コイントス"
+      description "コインの結果は……\n\n# {side}！"
+      field "ポイント変動" points_text(0) inline
+      field "所持ポイント" "{after}pt" inline
+      color "#F1C40F"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button game_back "🎮 ゲーム選択に戻る" style secondary
+    }
+  }
+}
+
+on button game_rps {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  update {
+    embed {
+      title "✊ じゃんけん"
+      description "手を選んでください！"
+      color "#5865F2"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button rps_rock "✊ グー" style primary
+      button rps_paper "✋ パー" style primary
+      button rps_scissors "✌️ チョキ" style primary
+    }
+  }
+}
+
+fn play_rps(mine: string) {
+  if not game_button_allowed() {
+    return
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    return
+  }
+  let names = {rock: "✊ グー", paper: "✋ パー", scissors: "✌️ チョキ"}
+  let bot_hand = choice(["rock", "paper", "scissors"])
+  let result = "draw"
+  let delta = 0
+  let text = "🤝 引き分け！"
+  if mine == bot_hand {
+    result = "draw"
+  } else { if (mine == "rock" and bot_hand == "scissors") or (mine == "paper" and bot_hand == "rock") or (mine == "scissors" and bot_hand == "paper") {
+    result = "win"
+    delta = 15
+    text = "🎉 勝ち！"
+  } else {
+    result = "lose"
+    delta = -5
+    text = "😢 負け…"
+  } }
+  if not can_settle(delta) {
+    reply_insufficient()
+    return
+  }
+  let after = settle("rps", delta, result, {player: mine, bot: bot_hand, playerName: dict_get(names, mine, mine), botName: dict_get(names, bot_hand, bot_hand)})
+  update {
+    embed {
+      title "✊ じゃんけん結果"
+      description "{text}"
+      field "あなた" dict_get(names, mine, mine) inline
+      field "Bot" dict_get(names, bot_hand, bot_hand) inline
+      field "ポイント変動" points_text(delta) inline
+      field "所持ポイント" "{after}pt"
+      color result_color(result)
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button game_back "🎮 ゲーム選択に戻る" style secondary
+    }
+  }
+}
+
+on button rps_rock {
+  play_rps("rock")
+}
+
+on button rps_paper {
+  play_rps("paper")
+}
+
+on button rps_scissors {
+  play_rps("scissors")
+}
+
+fn play_highlow(guess_high: boolean) {
+  if not game_button_allowed() {
+    return
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    return
+  }
+  let first = random_int(1, 13)
+  let second = random_int(1, 13)
+  let result = "draw"
+  let delta = 0
+  let text = "🤝 同じ数字でした！"
+  if first != second {
+    if (guess_high and second > first) or (not guess_high and second < first) {
+      result = "win"
+      delta = 20
+      text = "🎉 予想的中！"
+    } else {
+      result = "lose"
+      delta = -5
+      text = "😢 予想失敗…"
+    }
+  }
+  if not can_settle(delta) {
+    reply_insufficient()
+    return
+  }
+  let guess_text = "⬇️ LOW"
+  let choice_name = "low"
+  if guess_high {
+    guess_text = "⬆️ HIGH"
+    choice_name = "high"
+  }
+  let after = settle("highlow", delta, result, {choice: choice_name, first: first, second: second})
+  update {
+    embed {
+      title "🎯 HIGH & LOW"
+      description "{text}"
+      field "最初のカード" "🃏 {first}" inline
+      field "あなたの予想" guess_text inline
+      field "次のカード" "🃏 {second}" inline
+      field "ポイント変動" points_text(delta) inline
+      field "所持ポイント" "{after}pt" inline
+      color result_color(result)
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button game_back "🎮 ゲーム選択に戻る" style secondary
+    }
+  }
+}
+
+on button game_high {
+  play_highlow(true)
+}
+
+on button game_low {
+  play_highlow(false)
+}
+
+on button game_slots {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  let symbols = ["🍒", "🍋", "🍊", "🍇", "🔔", "⭐", "7️⃣"]
+  let reels = [choice(symbols), choice(symbols), choice(symbols)]
+  let result = "lose"
+  let delta = -5
+  let text = "😢 ハズレ…"
+  if reels[0] == reels[1] and reels[1] == reels[2] {
+    result = "jackpot"
+    delta = 50
+    text = "🎉🎉 JACKPOT!! 🎉🎉"
+  } else { if reels[0] == reels[1] or reels[1] == reels[2] or reels[0] == reels[2] {
+    result = "win"
+    delta = 15
+    text = "🎉 当たり！"
+  } }
+  if not can_settle(delta) {
+    reply_insufficient()
+    stop
+  }
+  let after = settle("slots", delta, result, {slots: reels, outcome: result})
+  let frame_color = "#FF0000"
+  if result == "jackpot" {
+    frame_color = "#FFD700"
+  }
+  if result == "win" {
+    frame_color = "#00FF00"
+  }
+  update {
+    embed {
+      title "🎰 スロット"
+      description "# {join(reels, \" | \")}\n\n{text}"
+      field "ポイント変動" points_text(delta) inline
+      field "所持ポイント" "{after}pt" inline
+      color frame_color
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button game_back "🎮 ゲーム選択に戻る" style secondary
+    }
+  }
+}
+
+# 📌 拡張ゲーム（対局状態はセッションへ120秒保持します）
+fn extended_finish(game_title: string, text: string, result: string, delta: number, after: number) {
+  let icon = "🤝"
+  if result == "win" {
+    icon = "🎉"
+  }
+  if result == "lose" {
+    icon = "😢"
+  }
+  let delta_text = "{delta}pt"
+  if delta >= 0 {
+    delta_text = "+{delta}pt"
+  }
+  update {
+    embed {
+      title "🎮 {game_title}"
+      description "{text}\n\n{icon} **{upper(result)}**"
+      field "ポイント変動" delta_text inline
+      field "所持ポイント" "{after}pt" inline
+      color "#5865F2"
+      timestamp now
+    }
+    owner_only
+    timeout 120
+  }
+  disable buttons
+}
+
+# 💡 ブラックジャック: カードは現行版と同じく1〜11の一様抽選で、
+# 💡 11はAとして21を超えたら1へ倒します。Dealerは17未満で引きます
+fn hand_total(hand: list) {
+  let total = 0
+  let aces = 0
+  for card in hand {
+    total += card
+    if card == 11 {
+      aces += 1
+    }
+  }
+  while total > 21 and aces > 0 {
+    total -= 10
+    aces -= 1
+  }
+  return total
+}
+
+fn hand_text(hand: list) {
+  let labels = []
+  for card in hand {
+    append(labels, "{card}")
+  }
+  return join(labels, " / ")
+}
+
+fn blackjack_key() {
+  return "blackjack:{guild.id}:{author.id}"
+}
+
+fn reply_blackjack(player_hand: list, dealer_hand: list) {
+  update {
+    embed {
+      title "🎮 ブラックジャック"
+      description "あなた：**{hand_text(player_hand)}** = **{hand_total(player_hand)}**\nDealer：**{dealer_hand[0]} / ?**\n\nヒットするかスタンドしてください。"
+      color "#5865F2"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button bj_hit "🃏 Hit" style primary
+      button bj_stand "✋ Stand" style success
+    }
+  }
+}
+
+on button game_blackjack {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  let player_hand = [random_int(1, 11), random_int(1, 11)]
+  let dealer_hand = [random_int(1, 11), random_int(1, 11)]
+  session_set(blackjack_key(), {player: player_hand, dealer: dealer_hand}, {ttl_seconds: 120})
+  reply_blackjack(player_hand, dealer_hand)
+}
+
+on button bj_hit {
+  if not game_button_allowed() {
+    stop
+  }
+  if not session_exists(blackjack_key()) {
+    reply_menu_expired()
+    stop
+  }
+  let state = session_get(blackjack_key(), {})
+  let player_hand = dict_get(state, "player", [])
+  let dealer_hand = dict_get(state, "dealer", [])
+  append(player_hand, random_int(1, 11))
+  if hand_total(player_hand) > 21 {
+    if not can_settle(-10) {
+      reply_insufficient()
+      stop
+    }
+    session_delete(blackjack_key())
+    let after = settle("blackjack", -10, "lose", {player: player_hand, dealer: dealer_hand})
+    extended_finish("ブラックジャック", "💥 バースト！合計 **{hand_total(player_hand)}**", "lose", -10, after)
+  } else {
+    session_set(blackjack_key(), {player: player_hand, dealer: dealer_hand}, {ttl_seconds: 120})
+    reply_blackjack(player_hand, dealer_hand)
+  }
+}
+
+on button bj_stand {
+  if not game_button_allowed() {
+    stop
+  }
+  if not session_exists(blackjack_key()) {
+    reply_menu_expired()
+    stop
+  }
+  let state = session_get(blackjack_key(), {})
+  let player_hand = dict_get(state, "player", [])
+  let dealer_hand = dict_get(state, "dealer", [])
+  while hand_total(dealer_hand) < 17 {
+    append(dealer_hand, random_int(1, 11))
+  }
+  let player_total = hand_total(player_hand)
+  let dealer_total = hand_total(dealer_hand)
+  let result = "draw"
+  let delta = 5
+  if dealer_total > 21 or player_total > dealer_total {
+    result = "win"
+    delta = 25
+  } else { if player_total < dealer_total {
+    result = "lose"
+    delta = -10
+  } }
+  if not can_settle(delta) {
+    reply_insufficient()
+    stop
+  }
+  session_delete(blackjack_key())
+  let after = settle("blackjack", delta, result, {player: player_hand, dealer: dealer_hand})
+  extended_finish("ブラックジャック", "結果：あなた **{player_total}** / Dealer **{dealer_total}**", result, delta, after)
+}
+
+# 💡 ルーレット: 赤の数字集合は現行版と一致させ、色が当たれば
+# 💡 緑でも+20、外れは-10です
+on button game_roulette {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  update {
+    embed {
+      title "🎮 ルーレット"
+      description "色を選んでルーレットを回します。"
+      color "#5865F2"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button roulette_red "🔴 赤" style danger
+      button roulette_black "⚫ 黒" style secondary
+      button roulette_green "🟢 緑" style success
+    }
+  }
+}
+
+fn roulette_color(number: number) {
+  if number == 0 {
+    return "green"
+  }
+  let reds = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]
+  if reds contains number {
+    return "red"
+  }
+  return "black"
+}
+
+fn play_roulette(pick: string) {
+  if not game_button_allowed() {
+    return
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    return
+  }
+  let number = random_int(0, 36)
+  let spin_color = roulette_color(number)
+  let result = "lose"
+  let delta = -10
+  if spin_color == pick {
+    result = "win"
+    delta = 20
+  }
+  if not can_settle(delta) {
+    reply_insufficient()
+    return
+  }
+  let after = settle("roulette", delta, result, {choice: pick, number: number, color: spin_color})
+  extended_finish("ルーレット", "出目：**{number} {spin_color}**\nあなたの選択：**{pick}**", result, delta, after)
+}
+
+on button roulette_red {
+  play_roulette("red")
+}
+
+on button roulette_black {
+  play_roulette("black")
+}
+
+on button roulette_green {
+  play_roulette("green")
+}
+
+# 💡 クイズの問題は現行版の5問と一致させています
+fn quiz_key() {
+  return "quiz:{guild.id}:{author.id}"
+}
+
+on button game_quiz {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  let questions = [
+    {q: "JavaScriptで配列の要素数を取得するプロパティは？", a: ["size", "length", "count", "items"], correct: 1},
+    {q: "Discord BotのNode.jsでよく使われるライブラリは？", a: ["discord.js", "react.js", "express.css", "numpy.js"], correct: 0},
+    {q: "HTTPのステータスコード404の意味は？", a: ["成功", "権限なし", "見つからない", "サーバーエラー"], correct: 2},
+    {q: "2進数の「1010」は10進数で？", a: ["8", "10", "12", "14"], correct: 1},
+    {q: "SQLiteのデータベースファイル拡張子として一般的なのは？", a: [".db", ".exe", ".html", ".css"], correct: 0}
+  ]
+  let picked = choice(questions)
+  session_set(quiz_key(), {question: picked.q, answers: picked.a, correct: picked.correct}, {ttl_seconds: 120})
+  update {
+    embed {
+      title "🎮 クイズ"
+      description "❓ {picked.q}"
+      color "#5865F2"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button quiz_0 picked.a[0] style primary
+      button quiz_1 picked.a[1] style primary
+      button quiz_2 picked.a[2] style primary
+      button quiz_3 picked.a[3] style primary
+    }
+  }
+}
+
+fn answer_quiz(pick: number) {
+  if not game_button_allowed() {
+    return
+  }
+  if not session_exists(quiz_key()) {
+    reply_menu_expired()
+    return
+  }
+  let state = session_get(quiz_key(), {})
+  let correct = dict_get(state, "correct", -1)
+  let answers = dict_get(state, "answers", [])
+  let result = "lose"
+  let delta = -5
+  let text = "❌ 不正解…"
+  if pick == correct {
+    result = "win"
+    delta = 15
+    text = "🎉 正解！"
+  }
+  if not can_settle(delta) {
+    reply_insufficient()
+    return
+  }
+  session_delete(quiz_key())
+  let after = settle("quiz", delta, result, {question: dict_get(state, "question", ""), choice: pick, correct: correct})
+  extended_finish("クイズ", "{text}\n正解：**{answers[correct]}**", result, delta, after)
+}
+
+on button quiz_0 {
+  answer_quiz(0)
+}
+
+on button quiz_1 {
+  answer_quiz(1)
+}
+
+on button quiz_2 {
+  answer_quiz(2)
+}
+
+on button quiz_3 {
+  answer_quiz(3)
+}
+
+# 💡 数字当ては現行版と同じく1〜6から3回まで選べます
+fn guess_key() {
+  return "guess:{guild.id}:{author.id}"
+}
+
+fn reply_guess_buttons(body_text: string) {
+  update {
+    embed {
+      title "🎮 数字当て"
+      description "{body_text}"
+      color "#5865F2"
+    }
+    owner_only
+    timeout 120
+    buttons {
+      button guess_1 "1" style secondary
+      button guess_2 "2" style secondary
+      button guess_3 "3" style secondary
+      button guess_4 "4" style secondary
+      button guess_5 "5" style secondary
+      button guess_6 "6" style secondary
+    }
+  }
+}
+
+on button game_guess {
+  if not game_button_allowed() {
+    stop
+  }
+  if not game_menu_active() {
+    reply_menu_expired()
+    stop
+  }
+  session_set(guess_key(), {answer: random_int(1, 6), tries: 0}, {ttl_seconds: 120})
+  reply_guess_buttons("1〜6から数字を選んでください。残り3回。")
+}
+
+fn play_guess(pick: number) {
+  if not game_button_allowed() {
+    return
+  }
+  if not session_exists(guess_key()) {
+    reply_menu_expired()
+    return
+  }
+  let state = session_get(guess_key(), {})
+  let answer = dict_get(state, "answer", 0)
+  let tries = dict_get(state, "tries", 0) + 1
+  if pick == answer {
+    session_delete(guess_key())
+    let after = settle("numberguess", 20, "win", {answer: answer, tries: tries})
+    extended_finish("数字当て", "🎯 正解！答えは **{answer}** でした。", "win", 20, after)
+    return
+  }
+  if tries >= 3 {
+    if not can_settle(-5) {
+      reply_insufficient()
+      return
+    }
+    session_delete(guess_key())
+    let after = settle("numberguess", -5, "lose", {answer: answer, tries: tries})
+    extended_finish("数字当て", "💥 3回使い切りました。答えは **{answer}** でした。", "lose", -5, after)
+    return
+  }
+  session_set(guess_key(), {answer: answer, tries: tries}, {ttl_seconds: 120})
+  let hint = "⬇️ もっと小さい"
+  if pick < answer {
+    hint = "⬆️ もっと大きい"
+  }
+  reply_guess_buttons("{hint}\n残り **{3 - tries}回**")
+}
+
+on button guess_1 {
+  play_guess(1)
+}
+
+on button guess_2 {
+  play_guess(2)
+}
+
+on button guess_3 {
+  play_guess(3)
+}
+
+on button guess_4 {
+  play_guess(4)
+}
+
+on button guess_5 {
+  play_guess(5)
+}
+
+on button guess_6 {
+  play_guess(6)
+}
+
+# 📌 プロフィール・ランキング
+command profile {
+  description "ゲームプロフィールを表示します"
+  option user: user {
+    description "対象ユーザー"
+  }
+  if not channel_allowed(env("COMMAND_CHANNELS_PROFILE")) {
+    reply ephemeral channel_restriction_message("profile", env("COMMAND_CHANNELS_PROFILE"))
+    stop
+  }
+  let target_name = author.username
+  let points = member_store.points
+  let plays = member_store.plays
+  let wins = member_store.wins
+  let losses = member_store.losses
+  if user exists {
+    target_name = user.username
+    let data = member_store_for(user)
+    points = data.points
+    plays = data.plays
+    wins = data.wins
+    losses = data.losses
+  }
+  let win_rate = "0.0%"
+  if plays > 0 {
+    win_rate = percent(wins / plays)
+  }
+  reply {
+    embed {
+      title "👤 {target_name} のゲームプロフィール"
+      field "💰 ポイント" "{points}pt" inline
+      field "🎮 プレイ回数" "{plays}回" inline
+      field "🏆 勝利" "{wins}回" inline
+      field "💀 敗北" "{losses}回" inline
+      field "📈 勝率" win_rate inline
+      color "#5865F2"
+      timestamp now
+    }
+  }
+}
+
+command ranking {
+  description "ゲームポイントランキングを表示します"
+  guild_only
+  if not channel_allowed(env("COMMAND_CHANNELS_RANKING")) {
+    reply ephemeral channel_restriction_message("ranking", env("COMMAND_CHANNELS_RANKING"))
+    stop
+  }
+  let medals = ["🥇", "🥈", "🥉"]
+  let lines = []
+  for row in top_members("points", 10) {
+    let mark = "{row.rank}."
+    if row.rank <= 3 {
+      mark = medals[row.rank - 1]
+    }
+    append(lines, "{mark} **<@{row.member_id}>** — {row.value}pt")
+  }
+  if count(lines) == 0 {
+    reply "📊 まだランキングデータがありません。"
+    stop
+  }
+  reply {
+    embed {
+      title "🏆 {display_name()}ゲームランキング"
+      description "{join(lines, \"\\n\")}"
+      color "#FFD700"
+      timestamp now
+    }
+  }
+}
+
+# 📌 管理コマンド（サーバー管理権限）
+# 💡 権限はコマンド定義の既定値と実行時判定の両方で確かめます
+command game-points {
+  description "ユーザーのゲームポイントを変更します"
+  permission manage_guild
+  guild_only
+  option user: user {
+    description "対象ユーザー"
+    required
+  }
+  option amount: integer {
+    description "変更するポイント（マイナス可）"
+    min -1000000
+    max 1000000
+    required
+  }
+  option reason: string {
+    description "変更理由"
+    required
+    max_length 200
+  }
+  if not channel_allowed(env("COMMAND_CHANNELS_GAME_POINTS")) {
+    reply ephemeral channel_restriction_message("game-points", env("COMMAND_CHANNELS_GAME_POINTS"))
+    stop
+  }
+  let data = member_store_for(user)
+  let before = data.points
+  if before + amount < 0 {
+    reply ephemeral "❌ ポイントが0未満になるため変更できません\n所持ポイントは `/profile` で確認できます。"
+    stop
+  }
+  data.points = before + amount
+  append_record("game_logs", user, {game: "system", result: "admin_adjustment", delta: amount, points_before: before, points_after: before + amount, username: user.username, metadata: {reason: reason, executorId: author.id, executorName: author.username}})
+  let amount_text = "{amount}pt"
+  if amount > 0 {
+    amount_text = "+{amount}pt"
+  }
+  let frame_color = "#FF0000"
+  if amount >= 0 {
+    frame_color = "#00FF00"
+  }
+  reply ephemeral {
+    embed {
+      title "💰 ポイント変更"
+      field "対象ユーザー" "{user.mention}" inline
+      field "変更前" "{before}pt" inline
+      field "変更量" amount_text inline
+      field "変更後" "{before + amount}pt" inline
+      field "理由" reason
+      field "実行者" "{author.mention}"
+      color frame_color
+      timestamp now
+    }
+  }
+}
+
+fn log_game_name(game: string) {
+  let names = {dice: "🎲 サイコロ", coin: "🪙 コイントス", rps: "✊ じゃんけん", highlow: "🎯 HIGH & LOW", slots: "🎰 スロット", system: "⚙️ システム"}
+  return dict_get(names, game, game)
+}
+
+command game-logs {
+  description "ゲームの監査ログを確認します"
+  permission manage_guild
+  guild_only
+  option user: user {
+    description "調査対象ユーザー"
+  }
+  option game: string {
+    description "ゲームを指定"
+    choices {
+      choice "🎲 サイコロ" "dice"
+      choice "🪙 コイントス" "coin"
+      choice "✊ じゃんけん" "rps"
+      choice "🎯 HIGH & LOW" "highlow"
+      choice "🎰 スロット" "slots"
+      choice "🃏 ブラックジャック" "blackjack"
+      choice "🎯 ルーレット" "roulette"
+      choice "❓ クイズ" "quiz"
+      choice "🔢 数字当て" "numberguess"
+      choice "⚙️ システム" "system"
+    }
+  }
+  if not channel_allowed(env("COMMAND_CHANNELS_GAME_LOGS")) {
+    reply ephemeral channel_restriction_message("game-logs", env("COMMAND_CHANNELS_GAME_LOGS"))
+    stop
+  }
+  # 💡 ゲーム種別の絞り込みは取得後に行うため、直近1000件から探します
+  let entries = []
+  if user exists {
+    entries = recent_records("game_logs", 1000, user)
+  } else {
+    entries = recent_records("game_logs", 1000)
+  }
+  let lines = []
+  for entry in entries {
+    if count(lines) < 20 {
+      let entry_game = dict_get(entry, "game", "")
+      if not (game exists) or entry_game == game {
+        let result = dict_get(entry, "result", dict_get(entry, "outcome", ""))
+        let delta = dict_get(entry, "delta", 0)
+        let sign = ""
+        if delta >= 0 {
+          sign = "+"
+        }
+        let when = dict_get(entry, "created_at", "")
+        try {
+          when = format_datetime(parse_datetime(when), "%Y/%m/%d %H:%M:%S")
+        } catch error {
+          when = dict_get(entry, "created_at", "")
+        }
+        append(lines, "**#{entry.id}** {when}\n👤 {dict_get(entry, \"username\", entry.member_id)} `{entry.member_id}`\n🎮 {log_game_name(entry_game)} — {result}\n💰 {dict_get(entry, \"points_before\", 0)}pt → **{dict_get(entry, \"points_after\", 0)}pt** ({sign}{delta}pt)")
+      }
+    }
+  }
+  if count(lines) == 0 {
+    reply ephemeral "🔎 該当するゲーム履歴はありません。"
+    stop
+  }
+  reply ephemeral {
+    embed {
+      title "🔎 ゲーム監査ログ"
+      description "{join(lines, \"\\n\\n\")}"
+      color "#FEE75C"
+      footer "最新20件を表示しています"
+      timestamp now
+    }
+  }
+}
+
+fn stats_game_name(game: string) {
+  let names = {blackjack: "🃏 ブラックジャック", roulette: "🎯 ルーレット", quiz: "❓ クイズ", numberguess: "🔢 数字当て", dice: "🎲 サイコロ", coin: "🪙 コイントス", rps: "✊ じゃんけん", highlow: "🎯 HIGH & LOW", slots: "🎰 スロット"}
+  return dict_get(names, game, game)
+}
+
+command game-stats {
+  description "ミニゲームの統計情報を表示します"
+  permission manage_guild
+  guild_only
+  if not channel_allowed(env("COMMAND_CHANNELS_GAME_STATS")) {
+    reply ephemeral channel_restriction_message("game-stats", env("COMMAND_CHANNELS_GAME_STATS"))
+    stop
+  }
+  let stats = global_store.game_stats
+  let rows = []
+  let total_games = 0
+  let total_points = 0
+  for game in ["blackjack", "roulette", "quiz", "numberguess", "dice", "coin", "rps", "highlow", "slots"] {
+    let row = dict_get(stats, game, {games: 0, wins: 0, losses: 0, draws: 0, points: 0})
+    let games = dict_get(row, "games", 0)
+    if games > 0 {
+      total_games += games
+      total_points += dict_get(row, "points", 0)
+      append(rows, {game: game, games: games, wins: dict_get(row, "wins", 0), losses: dict_get(row, "losses", 0), points: dict_get(row, "points", 0)})
+    }
+  }
+  # 💡 現行版と同じくプレイ数の多い順に並べます
+  let sorted = []
+  while count(rows) > 0 {
+    let best = rows[0]
+    for row in rows {
+      if row.games > best.games {
+        best = row
+      }
+    }
+    append(sorted, best)
+    let rest = []
+    let removed = false
+    for row in rows {
+      if not removed and row.game == best.game {
+        removed = true
+      } else {
+        append(rest, row)
+      }
+    }
+    rows = rest
+  }
+  let total_text = "{total_points}pt"
+  if total_points > 0 {
+    total_text = "+{total_points}pt"
+  }
+  let detail = "まだゲーム履歴がありません。"
+  if count(sorted) > 0 {
+    let lines = []
+    for row in sorted {
+      let row_text = "{row.points}pt"
+      if row.points > 0 {
+        row_text = "+{row.points}pt"
+      }
+      append(lines, "**{stats_game_name(row.game)}**\nプレイ: {row.games}回 / 勝利: {row.wins}回 / 敗北: {row.losses}回 / ポイント: {row_text}")
+    }
+    detail = join(lines, "\n\n")
+  }
+  reply ephemeral {
+    embed {
+      title "📊 {display_name()}ゲーム統計"
+      field "🌐 全体" "ゲーム数: **{total_games}**\n参加人数: **{store_sum(\"member\", \"played\")}**\n総ポイント変動: **{total_text}**"
+      field "🎮 ゲーム別" detail
+      color "#5865F2"
+      timestamp now
+    }
+  }
+}

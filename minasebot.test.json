@@ -1,37 +1,38 @@
 {
   "expect": {
+    "command:frame": [
+      "framed-"
+    ],
+    "command:game": [
+      "ミニゲーム",
+      "所持ポイント"
+    ],
+    "command:game-logs": [
+      "該当するゲーム履歴はありません"
+    ],
+    "command:game-points": [
+      "ポイントが0未満になるため変更できません"
+    ],
+    "command:game-stats": [
+      "ゲーム統計"
+    ],
     "command:omikuji": [
-      "今日のおみくじ"
+      "さんの運勢"
+    ],
+    "command:profile": [
+      "ゲームプロフィール"
     ],
     "command:random": [
       "今日のひとことガチャ"
     ],
+    "command:ranking": [
+      "ランキング"
+    ],
     "command:today": [
       "今日の○○"
     ],
-    "command:game": [
-      "このコマンドは決められたチャンネルでだけ使えます"
-    ],
-    "command:profile": [
-      "このコマンドは決められたチャンネルでだけ使えます"
-    ],
-    "command:ranking": [
-      "このコマンドは決められたチャンネルでだけ使えます"
-    ],
-    "command:game-points": [
-      "ポイントが0未満になる調整はできません"
-    ],
-    "command:game-logs": [
-      "履歴"
-    ],
-    "command:game-stats": [
-      "全体統計"
-    ],
-    "command:frame": [
-      "このコマンドは決められたチャンネルでだけ使えます"
-    ],
     "schedule:presence_rotation": [
-      "現在時刻"
+      "suzushiro |"
     ]
   }
 }

@@ -1,0 +1,25 @@
+# 📌 suzushiro（SabaLang版）のsystemdユニット例
+# 💡 配置先と実行ユーザーは実環境に合わせて書き換えてください。
+# 💡 現行TypeScript版と同時起動しないこと（同じトークンの競合防止）
+[Unit]
+Description=suzushiro Discord bot (SabaLang)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=suzushiro
+WorkingDirectory=/opt/suzushiro-sabalang
+EnvironmentFile=/opt/suzushiro-sabalang/.env
+ExecStart=/opt/suzushiro-sabalang/.venv/bin/saba run /opt/suzushiro-sabalang/minasebot.saba --store /opt/suzushiro-sabalang/data/minasebot.store.db
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/suzushiro-sabalang/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

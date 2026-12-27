@@ -1,0 +1,150 @@
+# 📌 日替わりモジュール（おみくじ・ひとこと・今日の○○）
+# 💡 文面・色・確率は現行TypeScript版と一致させています
+
+fn omikuji_list() {
+  return [
+    {result: "【大吉】", color: "#FF0000", description: "天が味方する最高の流れ。迷いが晴れ、思い切った決断が吉となる。今までの努力が報われ、喜びが大きく広がる兆し。", wish: "叶う。焦らずとも自然に近づく。", love: "出会いも進展も最高潮。告白は大吉。", work: "評価される。挑戦が成功につながる。", money: "思わぬ臨時収入あり。使いすぎ注意。", health: "心身ともに快調。運動を始めるとさらに良し。", lucky: "赤色・朝の散歩・甘いもの"},
+    {result: "【中吉】", color: "#00FF00", description: "良い流れが来ているが、調子に乗ると足元をすくわれる。慎重さと誠実さが運をさらに高める鍵。", wish: "叶うが少し時間がかかる。", love: "距離が縮まる。焦らず相手を思いやれ。", work: "地道な努力が成果になる。目上の助けあり。", money: "安定。貯める意識が吉。", health: "体力はあるが油断禁物。睡眠を大切に。", lucky: "緑色・読書・温かいお茶"},
+    {result: "【小吉】", color: "#FFFF00", description: "小さな幸運が積み重なる日。大きな成果よりも「日々の積み上げ」が大事。気づかないところにチャンスが隠れている。", wish: "少しずつ叶う。準備が大切。", love: "進展はゆっくり。聞き上手が吉。", work: "ミスを減らすほど評価が上がる。", money: "無駄遣いを減らせば運が開ける。", health: "軽い不調が出やすい。冷えに注意。", lucky: "黄色・整理整頓・パン"},
+    {result: "【吉】", color: "#00FFFF", description: "穏やかに運が巡る。大きな波はないが、心がけ次第で良い方向へ。「丁寧さ」が運を呼ぶ。", wish: "努力すれば叶う。途中で諦めるな。", love: "安心できる関係が育つ。過去の縁が動くことも。", work: "周囲との協力が成功の鍵。独断は凶。", money: "普通。計画的に使えば問題なし。", health: "生活リズムを整えると吉。", lucky: "白色・神社の参拝・靴を磨く"},
+    {result: "【末吉】", color: "#800080", description: "今はまだ静かな流れ。大きな幸運は先に控えている。焦らず歩めば、やがて光が差し込む。「継続」と「我慢」が未来の吉を呼ぶ兆し。", wish: "すぐには叶わぬが、努力を続ければ後に実る。", love: "ゆっくり育つ縁あり。今は信頼を積む時。", work: "地道な積み重ねが評価につながる。裏方役が吉。", money: "大きな増減なし。今は守りの時。", health: "無理をしなければ安定。習慣の見直し吉。", lucky: "紫色・夕暮れの散歩・日記を書く"},
+    {result: "【凶】", color: "#333333", description: "思い通りに進みにくい時。焦って動くと傷口を広げる恐れあり。今は「自分磨き」と「現状維持」に徹するのが賢明。嵐が過ぎ去るのを静かに待おう。", wish: "難航する。今は時期を待て。", love: "誤解が生じやすい。言葉選びは慎重に。", work: "ケアレスミスに注意。確認を怠るな。", money: "予想外の出費に注意。財布の紐を締めよ。", health: "疲れが慢性的になりやすい。早めの休息を。", lucky: "黒色・掃除・温かいお風呂"},
+    {result: "【大凶】", color: "#000000", description: "嵐のように運が乱れやすい。何をやっても裏目に出やすい時期。しかし、ここが底。これ以上悪くなることはない。「膿(うみ)を出す時」と捉え、謙虚に過ごせば道が開ける。", wish: "かなり厳しい。一度計画を白紙にする勇気を。", love: "トラブルの予感。感情的にならないこと。", work: "大きな挑戦は控えよ。足元を固める時。", money: "紛失や浪費に最大級の警戒を。", health: "無理は禁物。しっかり休養を取ること。", lucky: "灰色・深呼吸・お守り"},
+  ]
+}
+# 💡 現行版は引くたびに抽選します（日替わり固定はしません）
+fn draw_omikuji() {
+  return choice(omikuji_list())
+}
+
+fn reply_omikuji() {
+  let fortune = draw_omikuji()
+  reply {
+    embed {
+      title "🔮 {author.username} さんの運勢"
+      author "{fortune.result}"
+      color "{fortune.color}"
+      description "****\n{fortune.description}"
+      field "願望" fortune.wish inline
+      field "恋愛" fortune.love inline
+      field "仕事" fortune.work inline
+      field "金運" fortune.money inline
+      field "健康" fortune.health inline
+      field "ラッキー" fortune.lucky inline
+      timestamp now
+    }
+  }
+}
+
+# 💡 通常10種と、5%で選ばれる激レア5種です
+fn random_text() {
+  if chance(0.05) {
+    let rare = choice([
+      "今日は何をやってもうまくいく……かもしれない！",
+      "すごく良いことが起こる予感！",
+      "このメッセージを見たあなたは超ラッキー！",
+      "今日は主人公の日です。",
+      "何か新しいことを始めるなら今日！"
+    ])
+    return "🎲 **今日のひとことガチャ**\n\n👑 激レア\n> {rare}"
+  }
+  let picked = choice([
+    {type: "🍀 ラッキー", text: "今日は小さな挑戦がいい結果につながるかも！"},
+    {type: "😂 ネタ", text: "今日は何をしてもだいたいヨシ！"},
+    {type: "💪 励まし", text: "無理しなくても大丈夫。ちょっとずつ進もう！"},
+    {type: "🤔 謎の一言", text: "冷蔵庫を開けると、何かが起こるかもしれない。"},
+    {type: "😴 ひとやすみ", text: "今日は少し休むのも立派な仕事です。"},
+    {type: "✨ 名言っぽい", text: "迷ったら、とりあえずやってみよう。"},
+    {type: "🐱 にゃんこ", text: "にゃーん。今日はそれでいい。"},
+    {type: "🎮 ゲーム", text: "今日はセーブを忘れずに。"},
+    {type: "🍜 食欲", text: "何か美味しいものを食べると幸せになれそう。"},
+    {type: "🌱 成長", text: "昨日の自分より1ミリだけ前へ進もう。"}
+  ])
+  return "🎲 **今日のひとことガチャ**\n\n{picked.type}\n> {picked.text}"
+}
+
+# 💡 通常10種と、5%で選ばれる超レア3種です
+fn today_text() {
+  if chance(0.05) {
+    let rare = choice([
+      {type: "👑 今日の超レア", text: "今日はあなたが主人公。何か面白いことが起こるかも！"},
+      {type: "🌈 今日の超レア", text: "最高の一日になる予感。小さな幸せを探してみよう！"},
+      {type: "💎 今日の超レア", text: "このメッセージを見たあなたは超ラッキー！"}
+    ])
+    return "🌞 **今日の○○**\n\n{rare.type}\n> {rare.text}"
+  }
+  let picked = choice([
+    {type: "🎯 今日の目標", text: "後回しにしていたことを1つ片付けよう！"},
+    {type: "💡 今日のチャレンジ", text: "普段やらないことを1つやってみよう！"},
+    {type: "🍜 今日のおすすめ", text: "今日は好きなものを食べて、自分を甘やかそう。"},
+    {type: "🎵 今日の気分", text: "お気に入りの曲を聴いてテンションを上げよう！"},
+    {type: "🐱 今日のひとこと", text: "焦らなくて大丈夫。自分のペースでいこう。"},
+    {type: "🌱 今日のテーマ", text: "昨日の自分より、ほんの少しだけ前へ。"},
+    {type: "🍀 今日のラッキー行動", text: "いつもより少し早く行動してみよう！"},
+    {type: "☕ 今日の休憩", text: "頑張りすぎる前に、ちゃんと休もう。"},
+    {type: "🤝 今日のミッション", text: "誰かに「ありがとう」と伝えてみよう。"},
+    {type: "🎮 今日の遊び", text: "今日は思いっきり好きなことを楽しもう！"}
+  ])
+  return "🌞 **今日の○○**\n\n{picked.type}\n> {picked.text}"
+}
+
+command omikuji {
+  description "今日のおみくじを引きます"
+  if not channel_allowed(env("COMMAND_CHANNELS_OMIKUJI")) {
+    reply ephemeral channel_restriction_message("omikuji", env("COMMAND_CHANNELS_OMIKUJI"))
+    stop
+  }
+  reply_omikuji()
+}
+
+command random {
+  description "今日のひとことガチャを引きます"
+  if not channel_allowed(env("COMMAND_CHANNELS_RANDOM")) {
+    reply ephemeral channel_restriction_message("random", env("COMMAND_CHANNELS_RANDOM"))
+    stop
+  }
+  reply random_text()
+}
+
+command today {
+  description "今日の○○を占います"
+  if not channel_allowed(env("COMMAND_CHANNELS_TODAY")) {
+    reply ephemeral channel_restriction_message("today", env("COMMAND_CHANNELS_TODAY"))
+    stop
+  }
+  reply today_text()
+}
+
+# 📌 テキストコマンド（完全一致）
+# 💡 現行版と同じくENABLE_MESSAGE_CONTENT_INTENTが有効なときだけ反応し、
+# 💡 許可チャンネル外では無言で無視します
+fn text_commands_enabled() {
+  let value = lower(trim(env("ENABLE_MESSAGE_CONTENT_INTENT")))
+  return value == "true" or value == "1" or value == "yes" or value == "on"
+}
+
+on message {
+  if message.author.bot {
+    stop
+  }
+  if not text_commands_enabled() {
+    stop
+  }
+  if message.content == "!omikuji" or message.content == "おみくじ" {
+    if channel_allowed(env("COMMAND_CHANNELS_OMIKUJI")) {
+      reply_omikuji()
+    }
+    stop
+  }
+  if message.content == "random" or message.content == "ランダム" {
+    if channel_allowed(env("COMMAND_CHANNELS_RANDOM")) {
+      reply random_text()
+    }
+    stop
+  }
+  if message.content == "today" or message.content == "今日" {
+    if channel_allowed(env("COMMAND_CHANNELS_TODAY")) {
+      reply today_text()
+    }
+  }
+}

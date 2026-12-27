@@ -38,15 +38,15 @@ jobs:
       - name: Check no real IDs or tokens
         shell: bash
         run: |
-          if grep -En "[0-9]{17,20}" ./*.saba; then
+          if grep -REn "[0-9]{17,20}" --include="*.saba" .; then
             echo "::error::.sabaに実IDらしい数字があります（環境変数へ移してください）"
             exit 1
           fi
-          if grep -En "DISCORD_TOKEN[[:space:]]*=[[:space:]]*[^[:space:]\"']" ./*.saba; then
+          if grep -REn "DISCORD_TOKEN[[:space:]]*=[[:space:]]*[^[:space:]\"']" --include="*.saba" .; then
             echo "::error::.sabaにトークンらしい値があります"
             exit 1
           fi
-      # 💡 .saba追加時に検査漏れしないよう全件を回す
+      # 💡 入口を検査するとimport先モジュールもまとめて検査される
       - name: Check
         shell: bash
         run: |
@@ -71,6 +71,10 @@ jobs:
           assert failed == 0
           assert passed >= 14, f"テスト件数が減っています: {passed}"
           PY
+
+      # 💡 移行スクリプト・仕様一致・偽Discord遷移の回帰テスト
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
 
   # 📌 既知の脆弱性がある依存で失敗させる
   audit:
