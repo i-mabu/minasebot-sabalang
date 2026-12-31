@@ -1,5 +1,5 @@
 # 📌 依存のロック（本体はコミット固定、推移的依存は版固定）
-# 💡 本体の版はsabalang-version.txtが正本。上げる手順はCONTRIBUTING.ja.md参照
+# 💡 本体の版はsabalang-version.txtが正本。上げる手順はCONTRIBUTING.md参照
 # 💡 本体v0.22.0のタグが指すコミットへ固定している
 sabalang[discord,image] @ git+https://github.com/i-mabu/sabalang.git@20cb628d1e35617eda76a1c0f11a6ee3862b837a
 aiohappyeyeballs==2.7.1

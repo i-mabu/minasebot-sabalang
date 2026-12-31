@@ -1,49 +1,47 @@
-# Contributing Guide
+# コントリビューションガイド
 
-[English](CONTRIBUTING.md) | [日本語](CONTRIBUTING.ja.md)
+[日本語](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
 
-## Issues and pull requests
+## イシューとプルリクエスト
 
-- Create one issue per small topic. Split large work into small topics,
-  open an issue for each, and link the child issues from the parent issue,
-  which keeps only the overall picture.
-- As work progresses, add memo comments to the issue at each milestone:
-  progress, decisions and their reasons, verification results, and
-  remaining work. Before closing an issue, comment the outcome (commits,
-  tests/CI, anything unverified) so the issue alone tells the story.
-- Use the issue templates (bug report / feature request / task).
-  Labels: type `bug` / `enhancement` / `task` / `documentation`,
-  priority `priority: high` / `priority: low`,
-  state `blocked` / `needs decision`.
-- Keep pull requests small and scoped to one issue; link it with
-  `Closes #<number>`. Write verification results in the pull request
-  and merge only with CI green.
-- Commit messages are in English
-  [Conventional Commits](https://www.conventionalcommits.org/) format
-  and commits are GPG-signed.
-- Never write secrets or personal information in issues or pull
-  requests; mask them first.
+- イシューは小さい話題ごとに一つ作成してください。大きな作業は
+  小さい話題へ分けてイシューを切り、親イシューには子イシューへの
+  リンクと全体像だけを残してください。
+- 作業の節目ごとに、進捗・判断と理由・検証結果・残件をメモとして
+  イシューへコメントでまとめて追加してください。イシューを閉じる前に
+  結果（コミット、テスト・CI、未確認事項）をコメントし、イシューだけ
+  読めば経緯が追える形にしてください。
+- イシューテンプレート（バグ報告 / 機能要望 / 作業）を使ってください。
+  ラベルは種類 `bug` / `enhancement` / `task` / `documentation`、
+  優先度 `priority: high` / `priority: low`、
+  状態 `blocked` / `needs decision` です。
+- Pull Request は小さく、1イシューの範囲に絞り、`Closes #<番号>` で
+  イシューと連携してください。検証結果を書き、CI が緑のときだけ
+  マージしてください。
+- コミットメッセージは英語の
+  [Conventional Commits](https://www.conventionalcommits.org/) 形式で、
+  コミットには GPG 署名を付けてください。
+- 秘密情報や個人情報をイシュー・Pull Request に書かないでください。
+  伏せてから貼ってください。
 
-## Dependency updates
+## 依存関係の更新
 
-- The SabaLang core version's source of truth is `sabalang-version.txt`;
-  the core is commit-pinned and transitive dependencies are version-pinned
-  in `requirements.lock.txt`. Do not write another pin in CI or the
-  README. Install with `pip install -r requirements.lock.txt`.
-- To raise the core, update `sabalang-version.txt`, the lock commit and
-  transitive pins, and the README version mentions in the same change, and
-  pass `python scripts/check_dependencies.py --installed`,
-  `pip-audit -r requirements.lock.txt --no-deps --disable-pip`, and
-  `saba check` / `saba test .`. Updating only one side is stopped by the
-  CI consistency check. Deploying to the test placement is a separate
-  decision.
-- Dependency updates also arrive as Dependabot PRs (weekly; minor/patch
-  grouped, major separate, GitHub Actions included). Raise the core pin
-  manually as above and treat PRs as verification material. Merge only
-  when CI is green.
-- Audit exclusions are allowed one at a time, only when no fixed version
-  exists, with the reason and confirmation date recorded (currently
-  Pillow 13.0.0 CVE-2026-137940, confirmed 2026-12-25). Remove the
-  exclusion and upgrade once a fix is released.
-- To roll back, revert the update commit so the version file and lockfile
-  return together. Never revert only one of them.
+- SabaLang本体の版は `sabalang-version.txt` が正本で、本体は
+  `requirements.lock.txt` でコミット固定し、推移的依存も同ファイルで
+  版固定します。CIやREADMEへ別の固定を書かないでください。導入は
+  `pip install -r requirements.lock.txt` を使います。
+- 本体を上げる場合は、`sabalang-version.txt`、ロックのコミットと
+  推移的依存、READMEの版表記を同じ変更で更新し、
+  `python scripts/check_dependencies.py --installed` と
+  `pip-audit -r requirements.lock.txt --no-deps --disable-pip` と
+  `saba check` / `saba test .` を通してください。片方だけの更新は
+  CIの一致検査で止まります。テスト配置への反映は別途判断します。
+- 依存更新は Dependabot の PR（週次、minor/patch はグループ化、major は
+  個別、GitHub Actions も対象）でも提案されます。本体の固定上げは
+  手順どおり手で行い、PRは検証材料として扱ってください。CIが緑の
+  ものだけ取り込んでください。
+- 監査の除外は、修正版が無い場合だけ理由と確認日を添えて1件ずつ
+  入れてください（現在は Pillow 13.0.0 の CVE-2026-137940、
+  2026-12-25確認）。修正版が出たら除外を外して版を上げてください。
+- 戻す場合は、更新コミットを revert するだけで版ファイルとロックが
+  一緒に戻ります。ロックだけ・版ファイルだけを戻さないでください。
